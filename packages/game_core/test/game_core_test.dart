@@ -407,4 +407,122 @@ void main() {
       expect(games['sketch'], isA<SketchGame>());
     });
   });
+
+  group('WhoGame', () {
+    const game = WhoGame(rounds: 2, maxQuestions: 3, people: ['A', 'B', 'C']);
+    final rng = Random(5);
+
+    Map<String, Object?> act(
+      Map<String, Object?> s,
+      String p,
+      Map<String, Object?> a,
+    ) =>
+        game.apply(s, p, a, rng);
+
+    Map<String, Object?> started() {
+      final s = game.playerJoined(game.initialState(['p1'], rng), 'p2');
+      return act(s, 'p1', {'type': 'start'});
+    }
+
+    test('the holder sees the person, the guesser does not', () {
+      final s = started();
+      expect(s['phase'], 'asking');
+      expect(s['holder'], 'p1');
+      expect(game.viewFor(s, 'p1')['person'], isIn(['A', 'B', 'C']));
+      expect(game.viewFor(s, 'p2').containsKey('person'), isFalse);
+      expect(game.viewFor(s, 'p2').containsKey('seen'), isFalse);
+    });
+
+    test('the person can be swapped or typed only before the first answer', () {
+      var s = started();
+      final first = s['person'];
+      s = act(s, 'p1', {'type': 'skip'});
+      expect(s['person'], isNot(first));
+      s = act(s, 'p1', {'type': 'custom', 'name': '  My mom  '});
+      expect(s['person'], 'My mom');
+      expect(s['custom'], isTrue);
+      expect(
+        () => act(s, 'p2', {'type': 'custom', 'name': 'x'}),
+        throwsA(isA<IllegalAction>()),
+      );
+      s = act(s, 'p1', {'type': 'answer', 'a': 'yes'});
+      expect(
+        () => act(s, 'p1', {'type': 'skip'}),
+        throwsA(isA<IllegalAction>()),
+      );
+    });
+
+    test('typed and spoken questions both use one up', () {
+      var s = started();
+      s = act(s, 'p2', {'type': 'ask', 'text': 'Are they real?'});
+      expect(s['pending'], 'Are they real?');
+      s = act(s, 'p1', {'type': 'answer', 'a': 'no'});
+      s = act(s, 'p1', {'type': 'answer', 'a': 'maybe'}); // asked aloud
+      expect(s['log'], [
+        {'q': 'Are they real?', 'a': 'no'},
+        {'q': null, 'a': 'maybe'},
+      ]);
+      expect(s['pending'], isNull);
+      s = act(s, 'p1', {'type': 'undo'});
+      expect(s['log'], hasLength(1));
+      expect(
+        () => act(s, 'p1', {'type': 'answer', 'a': 'perhaps'}),
+        throwsA(isA<IllegalAction>()),
+      );
+    });
+
+    test('running out of questions leaves a guess, then the holder ends it',
+        () {
+      var s = started();
+      for (var i = 0; i < 3; i++) {
+        s = act(s, 'p1', {'type': 'answer', 'a': 'no'});
+      }
+      expect(act(s, 'p1', {'type': 'answer', 'a': 'no'})['log'], hasLength(3));
+      expect(
+        () => act(s, 'p2', {'type': 'ask', 'text': 'One more?'}),
+        throwsA(isA<IllegalAction>()),
+      );
+      s = act(s, 'p2', {'type': 'guess', 'text': 'Is it B?'});
+      expect(s['guesses'], ['Is it B?']);
+      s = act(s, 'p1', {'type': 'end'});
+      expect(s['phase'], 'reveal');
+      expect(s['result'], 'missed');
+      expect(game.viewFor(s, 'p2')['person'], isNotNull);
+    });
+
+    test('the holder cannot end early, but the guesser can give up', () {
+      var s = started();
+      expect(
+        () => act(s, 'p1', {'type': 'end'}),
+        throwsA(isA<IllegalAction>()),
+      );
+      s = act(s, 'p2', {'type': 'end'});
+      expect(s['result'], 'missed');
+    });
+
+    test('a correct guess scores, then roles swap and the game ends', () {
+      var s = started();
+      s = act(s, 'p1', {'type': 'answer', 'a': 'yes'});
+      s = act(s, 'p1', {'type': 'correct'});
+      expect(s['score'], 1);
+      expect((s['history'] as List).single, containsPair('questions', 1));
+      s = act(s, 'p2', {'type': 'next', 'round': 0});
+      s = act(s, 'p1', {'type': 'next', 'round': 0}); // late duplicate
+      expect(s['holder'], 'p2');
+      expect(s['log'], isEmpty);
+      s = act(s, 'p2', {'type': 'correct'});
+      s = act(s, 'p1', {'type': 'next', 'round': 1});
+      expect(s['phase'], 'done');
+      expect(s['score'], 2);
+    });
+
+    test('the real list has no duplicates', () {
+      expect(whoPeople.length, greaterThanOrEqualTo(100));
+      expect(
+        whoPeople.map((p) => p.toLowerCase()).toSet(),
+        hasLength(whoPeople.length),
+      );
+      expect(games['who_is_it'], isA<WhoGame>());
+    });
+  });
 }

@@ -21,6 +21,12 @@ const _gameChoices = [
     pitch:
         'One of you draws a secret word, the other guesses before time runs out.'
   ),
+  (
+    id: 'who_is_it',
+    icon: Icons.person_search,
+    pitch: 'One of you becomes someone secret. The other has 20 yes/no '
+        'questions to work out who.'
+  ),
 ];
 
 class HomeScreen extends StatefulWidget {
@@ -38,6 +44,10 @@ class _HomeScreenState extends State<HomeScreen> {
   // Only shown in the native app; the web app talks to the server it came from.
   final _host = TextEditingController(text: '127.0.0.1:$_port');
   bool _busy = false;
+
+  /// True while checking for, and rejoining, a game held before a refresh.
+  /// The form stays hidden meanwhile so it does not flash up.
+  bool _resuming = true;
   String _gameId = _gameChoices.first.id;
 
   /// Opened from an invite link: lead with joining, not creating.
@@ -52,15 +62,19 @@ class _HomeScreenState extends State<HomeScreen> {
   /// After a refresh or restart, go straight back to the seat you held,
   /// unless the page was opened with an invite to a different room.
   Future<void> _resumeSavedSession() async {
-    final saved = await SavedSession.load();
-    if (saved == null || !mounted) return;
-    if (_invited && _code.text.toUpperCase() != saved.code) return;
-    _name.text = saved.name;
-    await _enter(
-      GameClient(Uri.parse(saved.url)),
-      (c) => c.rejoin(saved.code, saved.name, saved.token),
-      resuming: true,
-    );
+    try {
+      final saved = await SavedSession.load();
+      if (saved == null || !mounted) return;
+      if (_invited && _code.text.toUpperCase() != saved.code) return;
+      _name.text = saved.name;
+      await _enter(
+        GameClient(Uri.parse(saved.url)),
+        (c) => c.rejoin(saved.code, saved.name, saved.token),
+        resuming: true,
+      );
+    } finally {
+      if (mounted) setState(() => _resuming = false);
+    }
   }
 
   @override
@@ -184,6 +198,20 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (_resuming) {
+      return Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text('Rejoining your game…', style: theme.textTheme.bodyLarge),
+            ],
+          ),
+        ),
+      );
+    }
 
     final createButton = _invited
         ? TextButton(
@@ -192,7 +220,7 @@ class _HomeScreenState extends State<HomeScreen> {
           )
         : FilledButton.icon(
             onPressed: _busy ? null : _create,
-            icon: const Icon(Icons.favorite),
+            icon: Icon(_gameChoices.firstWhere((g) => g.id == _gameId).icon),
             label: const Text('Start a new game'),
             style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
           );
@@ -206,8 +234,12 @@ class _HomeScreenState extends State<HomeScreen> {
             for (final g in _gameChoices)
               ButtonSegment(
                 value: g.id,
-                icon: Icon(g.icon),
-                label: Text(games[g.id]?.displayName ?? g.id),
+                // Text only, so three names fit on one line on a phone.
+                label: Text(
+                  games[g.id]?.displayName ?? g.id,
+                  maxLines: 1,
+                  softWrap: false,
+                ),
               ),
           ],
           selected: {_gameId},

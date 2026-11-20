@@ -10,5 +10,7 @@ export 'src/games/in_sync_game.dart';
 export 'src/games/in_sync_questions.dart';
 export 'src/games/sketch_game.dart';
 export 'src/games/sketch_words.dart';
+export 'src/games/who_game.dart';
+export 'src/games/who_people.dart';
 export 'src/player.dart';
 export 'src/protocol.dart';

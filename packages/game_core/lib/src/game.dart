@@ -3,6 +3,7 @@ import 'dart:math';
 import 'games/counter_game.dart';
 import 'games/in_sync_game.dart';
 import 'games/sketch_game.dart';
+import 'games/who_game.dart';
 
 /// A game plugged into the hub.
 ///
@@ -106,4 +107,5 @@ const Map<String, GameRules> games = {
   'counter': CounterGame(),
   'in_sync': InSyncGame(),
   'sketch': SketchGame(),
+  'who_is_it': WhoGame(),
 };

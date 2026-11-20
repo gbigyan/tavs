@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../games/in_sync_view.dart';
 import '../games/sketch_view.dart';
+import '../games/who_view.dart';
 import '../net/game_client.dart';
 
 class RoomScreen extends StatelessWidget {
@@ -56,6 +57,7 @@ class RoomScreen extends StatelessWidget {
                   child: switch (client.gameId) {
                     'in_sync' => InSyncView(client: client),
                     'sketch' => SketchView(client: client),
+                    'who_is_it' => WhoView(client: client),
                     _ => _CounterView(client: client),
                   },
                 ),
