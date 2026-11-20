@@ -1,0 +1,68 @@
+name: tavs
+description: Offline-first multiplayer party games. Host on one device, everyone else joins.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  game_core:
+    path: ../packages/game_core
+  game_host:
+    path: ../packages/game_host
+  shared_preferences: ^2.5.6
+  web: ^1.1.2
+  web_socket_channel: ^3.0.0
+
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.4
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+
+  # Bundled rather than fetched from Google at runtime, so text renders in
+  # the right font from the first frame and works offline. Only the weights
+  # the theme uses are included. Licences: assets/fonts/*-OFL.txt.
+  fonts:
+    - family: Fraunces
+      fonts:
+        - asset: assets/fonts/Fraunces-SemiBold.ttf
+          weight: 600
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Nunito-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Nunito-Bold.ttf
+          weight: 700
+
+  assets:
+    - assets/fonts/Fraunces-OFL.txt
+    - assets/fonts/Nunito-OFL.txt
+
+# App icons for every platform, generated from the SVGs in assets/icon/.
+# After editing an SVG, run tool/make_icons.sh (it renders the PNGs, runs
+# flutter_launcher_icons, then replaces its blurry 16px web favicon).
+flutter_launcher_icons:
+  image_path: "assets/icon/tavs_icon.png"
+  android: true
+  min_sdk_android: 21
+  adaptive_icon_background: "#D81B60"
+  adaptive_icon_foreground: "assets/icon/tavs_icon_foreground.png"
+  ios: true
+  remove_alpha_ios: true
+  web:
+    generate: true
+    image_path: "assets/icon/tavs_icon.png"
+    background_color: "#D81B60"
+    theme_color: "#D81B60"
+  macos:
+    generate: true
+    image_path: "assets/icon/tavs_icon.png"

@@ -1,0 +1,10 @@
+.dart_tool/
+.packages
+build/
+.idea/
+*.iml
+.DS_Store
+packages/*/pubspec.lock
+
+# Local Claude Code settings
+.claude/

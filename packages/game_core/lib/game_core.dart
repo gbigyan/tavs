@@ -1,0 +1,12 @@
+/// Shared rules and protocol for Tavs.
+///
+/// Keep this package free of Flutter and dart:io imports so it compiles
+/// everywhere: server, Android, iOS, desktop and web.
+library;
+
+export 'src/game.dart';
+export 'src/games/counter_game.dart';
+export 'src/games/in_sync_game.dart';
+export 'src/games/in_sync_questions.dart';
+export 'src/player.dart';
+export 'src/protocol.dart';

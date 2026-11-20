@@ -1,0 +1,8 @@
+# Send only what the image needs to Fly's builder.
+*
+!packages/game_core/lib
+!packages/game_core/pubspec.yaml
+!packages/game_host/lib
+!packages/game_host/bin
+!packages/game_host/pubspec.yaml
+!app/build/web
