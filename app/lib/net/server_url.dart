@@ -29,6 +29,12 @@ String? inviteCodeFromLink() {
   return code != null && code.length == 4 ? code : null;
 }
 
+/// Game id from an invite link such as `https://tavs.app/?room=QXRT&game=sketch`.
+String? inviteGameFromLink() =>
+    kIsWeb ? Uri.base.queryParameters['game'] : null;
+
 /// The link to send a partner so they land on the join form.
-String inviteLink(String code) =>
-    Uri.base.replace(path: '/', queryParameters: {'room': code}).toString();
+String inviteLink(String code, {String? gameId}) => Uri.base.replace(
+      path: '/',
+      queryParameters: {'room': code, if (gameId != null) 'game': gameId},
+    ).toString();

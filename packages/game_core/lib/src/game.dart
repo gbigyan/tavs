@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'games/counter_game.dart';
 import 'games/in_sync_game.dart';
+import 'games/sketch_game.dart';
 
 /// A game plugged into the hub.
 ///
@@ -38,18 +39,57 @@ abstract class GameRules {
   Map<String, Object?> playerJoined(
     Map<String, Object?> state,
     String playerId,
-  ) => state;
+  ) =>
+      state;
 
   /// Called when a player gives up their seat for good (not on disconnect).
   Map<String, Object?> playerLeft(
     Map<String, Object?> state,
     String playerId,
-  ) => state;
+  ) =>
+      state;
 
   /// What [playerId] is allowed to see. Override to hide secrets such as
   /// other players' answers or cards. The default shows everything.
   Map<String, Object?> viewFor(Map<String, Object?> state, String playerId) =>
       state;
+
+  /// A move the host makes by itself after a delay, such as "time's up".
+  /// The host asks after every change. While the returned [GameTimer.key]
+  /// stays the same the timer keeps running; a new key restarts it and
+  /// null cancels it. The action arrives with [hostPlayerId] as the player.
+  GameTimer? timer(Map<String, Object?> state) => null;
+
+  /// Actions sent many times a second, such as pen strokes. The host
+  /// applies them as usual, but instead of sending everyone the whole state
+  /// it relays just the action, and clients fold it into their copy with
+  /// [applyStreamed]. Streamed actions must not need hiding from anyone.
+  bool isStreamed(Map<String, Object?> action) => false;
+
+  /// Folds a relayed streamed [action] into a player's [view]. Must not
+  /// throw; ignore anything that does not fit.
+  Map<String, Object?> applyStreamed(
+    Map<String, Object?> view,
+    String playerId,
+    Map<String, Object?> action,
+  ) =>
+      view;
+}
+
+/// The player id the host uses for moves it makes itself.
+const hostPlayerId = '';
+
+/// See [GameRules.timer].
+class GameTimer {
+  const GameTimer({
+    required this.key,
+    required this.after,
+    required this.action,
+  });
+
+  final String key;
+  final Duration after;
+  final Map<String, Object?> action;
 }
 
 /// Thrown by [GameRules.apply] when a move is rejected.
@@ -65,4 +105,5 @@ class IllegalAction implements Exception {
 const Map<String, GameRules> games = {
   'counter': CounterGame(),
   'in_sync': InSyncGame(),
+  'sketch': SketchGame(),
 };

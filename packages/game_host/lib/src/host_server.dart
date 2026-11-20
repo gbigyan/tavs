@@ -23,6 +23,7 @@ class HostServer {
     this.maxFailedJoinsPerIp = 30,
     this.failedJoinWindow = const Duration(minutes: 10),
     this.trustProxyHeaders = false,
+    this.catalog = games,
   }) : assert(roomCapacity >= 1 && roomCapacity <= 10);
 
   /// Port to bind. Use 0 to pick a free port (handy in tests).
@@ -61,6 +62,9 @@ class HostServer {
   /// a proxy that sets it, or clients could fake their address.
   final bool trustProxyHeaders;
 
+  /// Games that rooms can be created for, by id. Tests swap in faster ones.
+  final Map<String, GameRules> catalog;
+
   int _connections = 0;
   final Map<String, List<DateTime>> _failedJoins = {};
 
@@ -90,7 +94,7 @@ class HostServer {
     final rooms = _rooms.values.toList();
     _rooms.clear();
     for (final room in rooms) {
-      room.expiry?.cancel();
+      room.dispose();
       for (final seat in room.seats.values) {
         await seat.socket?.close(WebSocketStatus.goingAway, 'Host stopped');
       }
@@ -217,7 +221,7 @@ class HostServer {
     if (conn.seat != null) {
       return conn.send(const ErrorMessage('Already in a room'));
     }
-    final game = games[gameId];
+    final game = catalog[gameId];
     if (game == null) return conn.send(ErrorMessage('Unknown game: $gameId'));
     final cleanName = _cleanName(name);
     if (cleanName == null) return conn.send(const ErrorMessage('Enter a name'));
@@ -279,12 +283,18 @@ class HostServer {
     if (room == null || seat == null) {
       return conn.send(const ErrorMessage('Join a room first'));
     }
+    final before = room.state;
     try {
       room.state = room.game.apply(room.state, seat.id, action, _rng);
     } on IllegalAction catch (e) {
       return conn.send(ErrorMessage(e.reason));
     }
-    room.broadcast();
+    if (room.game.isStreamed(action)) {
+      // Everyone else gets just this action, not the whole state again.
+      if (!identical(before, room.state)) room.relay(seat.id, action);
+      return;
+    }
+    _broadcast(room);
   }
 
   void _leave(_Connection conn) {
@@ -296,11 +306,11 @@ class HostServer {
     room.seats.remove(seat.id);
     room.state = room.game.playerLeft(room.state, seat.id);
     if (room.seats.isEmpty) {
-      room.expiry?.cancel();
+      room.dispose();
       _rooms.remove(room.code);
       return;
     }
-    room.broadcast();
+    _broadcast(room);
     _expireIfEmpty(room);
   }
 
@@ -314,7 +324,7 @@ class HostServer {
     }
     seat.socket = null;
     if (!isRunning) return;
-    room.broadcast();
+    _broadcast(room);
     _expireIfEmpty(room);
   }
 
@@ -335,7 +345,37 @@ class HostServer {
       token: seat.token,
       gameId: room.game.id,
     ));
+    _broadcast(room);
+  }
+
+  /// Sends everyone the new state, after starting or stopping the game's
+  /// timer to match it.
+  void _broadcast(Room room) {
+    _syncTimer(room);
     room.broadcast();
+  }
+
+  void _syncTimer(Room room) {
+    final timer = room.game.timer(room.state);
+    if (timer?.key == room.timerKey) return;
+    room.cancelTimer();
+    if (timer == null) return;
+    room
+      ..timerKey = timer.key
+      ..timerEndsAt = DateTime.now().add(timer.after)
+      ..turnTimer = Timer(timer.after, () => _fireTimer(room, timer));
+  }
+
+  void _fireTimer(Room room, GameTimer timer) {
+    room.turnTimer = null;
+    if (!identical(_rooms[room.code], room)) return;
+    try {
+      room.state =
+          room.game.apply(room.state, hostPlayerId, timer.action, _rng);
+    } on IllegalAction {
+      // The game moved on; nothing to do.
+    }
+    _broadcast(room);
   }
 
   Seat _addSeat(Room room, String name) {
@@ -348,7 +388,9 @@ class HostServer {
     if (!room.hasNoConnectedPlayers) return;
     room.expiry?.cancel();
     room.expiry = Timer(emptyRoomTtl, () {
-      if (room.hasNoConnectedPlayers) _rooms.remove(room.code);
+      if (!room.hasNoConnectedPlayers) return;
+      room.dispose();
+      _rooms.remove(room.code);
     });
   }
 

@@ -1,10 +1,8 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:game_core/game_core.dart';
 
 import '../net/game_client.dart';
-import '../net/server_url.dart';
+import 'partner_lobby.dart';
 
 /// In Sync: lobby → question → reveal → … → results.
 ///
@@ -123,94 +121,12 @@ class _LobbyPage extends StatelessWidget {
   final _Game game;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final code = game.client.code ?? '';
-    final partner = game.partner;
-    final ready = partner != null && partner.connected;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('In Sync',
-            textAlign: TextAlign.center, style: theme.textTheme.headlineMedium),
-        const SizedBox(height: 8),
-        Text(
-          'Answer ${game.rounds} questions privately. '
-          'Pick the same answer as your partner to score.',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyLarge
-              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 24),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                Text('Room code', style: theme.textTheme.labelLarge),
-                const SizedBox(height: 4),
-                SelectableText(
-                  code,
-                  style: theme.textTheme.displayMedium
-                      ?.copyWith(letterSpacing: 8, fontWeight: FontWeight.w600),
-                ),
-                if (kIsWeb) ...[
-                  const SizedBox(height: 12),
-                  FilledButton.tonalIcon(
-                    onPressed: () async {
-                      await Clipboard.setData(
-                          ClipboardData(text: inviteLink(code)));
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Invite link copied. '
-                                  'Send it to your partner.')),
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.link),
-                    label: const Text('Copy invite link'),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        ListTile(
-          leading: const Icon(Icons.person),
-          title: Text('${game.client.players.firstWhere(
-                (p) => p.id == game.me,
-                orElse: () =>
-                    const PlayerInfo(id: '', name: 'You', connected: true),
-              ).name} (you)'),
-        ),
-        ListTile(
-          leading: partner == null
-              ? const SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Icon(Icons.favorite,
-                  color: partner.connected
-                      ? theme.colorScheme.primary
-                      : theme.disabledColor),
-          title: Text(partner == null
-              ? 'Waiting for your partner to join…'
-              : partner.connected
-                  ? partner.name
-                  : '${partner.name} (reconnecting…)'),
-        ),
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed: ready ? () => game.send({'type': 'start'}) : null,
-          style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
-          child: Text(ready ? 'Start' : 'Start when your partner is here'),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => PartnerLobby(
+        client: game.client,
+        title: 'In Sync',
+        description: 'Answer ${game.rounds} questions privately. '
+            'Pick the same answer as your partner to score.',
+      );
 }
 
 // ---------------------------------------------------------------------------

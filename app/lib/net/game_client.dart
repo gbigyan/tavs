@@ -21,6 +21,9 @@ class GameClient extends ChangeNotifier {
   List<PlayerInfo> players = const [];
   Map<String, Object?> state = const {};
 
+  /// When the game's timer runs out, by this device's clock, if one runs.
+  DateTime? timerEndsAt;
+
   /// Last error from the host or the network, for display.
   String? error;
 
@@ -124,6 +127,13 @@ class GameClient extends ChangeNotifier {
       case final RoomUpdate m:
         players = m.players;
         state = m.state;
+        final ms = m.timerMs;
+        timerEndsAt =
+            ms == null ? null : DateTime.now().add(Duration(milliseconds: ms));
+      case final Relay m:
+        final rules = games[gameId];
+        if (rules == null) return;
+        state = rules.applyStreamed(state, m.from, m.action);
       case final ErrorMessage m:
         error = m.reason;
         // A failed create/join (or a reconnect to an expired room) ends here.

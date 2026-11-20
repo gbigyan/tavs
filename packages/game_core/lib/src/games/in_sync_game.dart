@@ -35,17 +35,17 @@ class InSyncGame extends GameRules {
 
   @override
   Map<String, Object?> initialState(List<String> playerIds, Random random) => {
-    'phase': 'lobby',
-    'players': List<String>.of(playerIds),
-    'rounds': min(rounds, questions.length),
-    'round': 0,
-    'deck': <int>[],
-    'answers': <String, Object?>{},
-    'score': 0,
-    'streak': 0,
-    'bestStreak': 0,
-    'history': <Object?>[],
-  };
+        'phase': 'lobby',
+        'players': List<String>.of(playerIds),
+        'rounds': min(rounds, questions.length),
+        'round': 0,
+        'deck': <int>[],
+        'answers': <String, Object?>{},
+        'score': 0,
+        'streak': 0,
+        'bestStreak': 0,
+        'history': <Object?>[],
+      };
 
   @override
   Map<String, Object?> apply(
@@ -192,9 +192,9 @@ class InSyncGame extends GameRules {
       return 'player:$other';
     }
 
-    final match =
-        {for (final e in answers.entries) meaning(e.key, e.value as int)}
-            .length ==
+    final match = {
+          for (final e in answers.entries) meaning(e.key, e.value as int)
+        }.length ==
         1;
     final streak = match ? (state['streak'] as int) + 1 : 0;
     return {

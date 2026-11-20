@@ -238,4 +238,103 @@ void main() {
     expect(first.socket.closeCode, seatTakenCloseCode);
     await second.close();
   });
+
+  group('Sketch It', () {
+    late HostServer quick;
+
+    setUp(() async {
+      quick = HostServer(
+        port: 0,
+        catalog: {
+          'sketch': const SketchGame(
+            turnTime: Duration(milliseconds: 300),
+            words: ['Cat', 'Dog'],
+          ),
+        },
+      );
+      await quick.start(address: InternetAddress.loopbackIPv4);
+    });
+
+    tearDown(() => quick.stop());
+
+    Future<(_Client, _Client)> pair() async {
+      final url = 'ws://127.0.0.1:${quick.boundPort}/ws';
+      final ana = _Client(await WebSocket.connect(url));
+      ana.send(const CreateRoom(name: 'Ana', gameId: 'sketch'));
+      final code = (await ana.next<Welcome>()).code;
+      final ben = _Client(await WebSocket.connect(url));
+      ben.send(JoinRoom(code: code, name: 'Ben'));
+      await ben.next<Welcome>();
+      ana.send(const SendAction({'type': 'start'}));
+      await ana.next<RoomUpdate>((u) => u.state['phase'] == 'drawing');
+      await ben.next<RoomUpdate>((u) => u.state['phase'] == 'drawing');
+      return (ana, ben);
+    }
+
+    test('strokes are relayed to the guesser only', () async {
+      final (ana, ben) = await pair();
+      const draw = {
+        'type': 'draw',
+        's': [
+          {
+            'i': 0,
+            'c': 1,
+            'w': 1,
+            'p': [100, 100, 200, 200]
+          },
+        ],
+      };
+      ana.send(const SendAction(draw));
+      final relay = await ben.next<Relay>();
+      expect(relay.from, 'p1');
+      expect(relay.action, draw);
+      // A full update afterwards carries the stroke too, and the drawer
+      // never got its own stroke back as a relay.
+      ben.send(const SendAction({'type': 'guess', 'text': 'cat'}));
+      final update = await ana
+          .next<RoomUpdate>((u) => (u.state['guesses'] as List).isNotEmpty);
+      expect(update.state['strokes'], [
+        {
+          'c': 1,
+          'w': 1,
+          'p': [100, 100, 200, 200]
+        },
+      ]);
+      await ana.close();
+      await ben.close();
+    });
+
+    test('the host ends the turn when time runs out', () async {
+      final (ana, ben) = await pair();
+      final started = DateTime.now();
+      final update =
+          await ben.next<RoomUpdate>((u) => u.state['phase'] == 'reveal');
+      expect(update.state['result'], 'timeout');
+      expect(update.state['word'], isIn(['Cat', 'Dog']));
+      expect(update.timerMs, isNull);
+      expect(DateTime.now().difference(started).inMilliseconds, lessThan(2000));
+      await ana.close();
+      await ben.close();
+    });
+
+    test('updates carry the time left, and "correct" stops the timer',
+        () async {
+      final (ana, ben) = await pair();
+      ben.send(const SendAction({'type': 'guess', 'text': 'dog'}));
+      final update = await ana.next<RoomUpdate>(
+          (u) => (u.state['guesses'] as List?)?.isNotEmpty ?? false);
+      expect(update.timerMs, inInclusiveRange(1, 300));
+      ana.send(const SendAction({'type': 'correct'}));
+      final reveal =
+          await ben.next<RoomUpdate>((u) => u.state['phase'] == 'reveal');
+      expect(reveal.state['result'], 'correct');
+      // Well past the old deadline: no stray timeout arrives.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      ana.send(const SendAction({'type': 'guess', 'text': 'x'})); // ignored
+      final again = await ben.next<RoomUpdate>();
+      expect(again.state['result'], 'correct');
+      await ana.close();
+      await ben.close();
+    });
+  });
 }

@@ -5,7 +5,7 @@ import 'player.dart';
 /// Messages are JSON text frames over a WebSocket at `/ws`.
 ///
 /// Client -> host: create, join, action, leave.
-/// Host -> client: welcome, room, error.
+/// Host -> client: welcome, room, relay, error.
 
 /// WebSocket close code the host uses when the same seat connects again
 /// from another tab or device. The old connection must not reconnect, or
@@ -30,14 +30,14 @@ sealed class ClientMessage {
     final json = _asMap(jsonDecode(raw));
     return switch (json['type']) {
       'create' => CreateRoom(
-        name: json['name'] as String,
-        gameId: json['gameId'] as String,
-      ),
+          name: json['name'] as String,
+          gameId: json['gameId'] as String,
+        ),
       'join' => JoinRoom(
-        code: json['code'] as String,
-        name: json['name'] as String,
-        token: json['token'] as String?,
-      ),
+          code: json['code'] as String,
+          name: json['name'] as String,
+          token: json['token'] as String?,
+        ),
       'action' => SendAction(_asMap(json['action'])),
       'leave' => const LeaveRoom(),
       _ => throw FormatException('Unknown client message: ${json['type']}'),
@@ -53,10 +53,10 @@ class CreateRoom extends ClientMessage {
 
   @override
   Map<String, Object?> toJson() => {
-    'type': 'create',
-    'name': name,
-    'gameId': gameId,
-  };
+        'type': 'create',
+        'name': name,
+        'gameId': gameId,
+      };
 }
 
 /// Join a room by code. Pass [token] to reclaim a seat after a disconnect.
@@ -68,11 +68,11 @@ class JoinRoom extends ClientMessage {
 
   @override
   Map<String, Object?> toJson() => {
-    'type': 'join',
-    'code': code,
-    'name': name,
-    if (token != null) 'token': token,
-  };
+        'type': 'join',
+        'code': code,
+        'name': name,
+        if (token != null) 'token': token,
+      };
 }
 
 /// A game move. The shape of [action] is defined by each game.
@@ -107,18 +107,23 @@ sealed class ServerMessage {
     final json = _asMap(jsonDecode(raw));
     return switch (json['type']) {
       'welcome' => Welcome(
-        code: json['code'] as String,
-        playerId: json['playerId'] as String,
-        token: json['token'] as String,
-        gameId: json['gameId'] as String,
-      ),
+          code: json['code'] as String,
+          playerId: json['playerId'] as String,
+          token: json['token'] as String,
+          gameId: json['gameId'] as String,
+        ),
       'room' => RoomUpdate(
-        players: [
-          for (final p in json['players'] as List)
-            PlayerInfo.fromJson(_asMap(p)),
-        ],
-        state: _asMap(json['state']),
-      ),
+          players: [
+            for (final p in json['players'] as List)
+              PlayerInfo.fromJson(_asMap(p)),
+          ],
+          state: _asMap(json['state']),
+          timerMs: json['timerMs'] as int?,
+        ),
+      'relay' => Relay(
+          from: json['from'] as String,
+          action: _asMap(json['action']),
+        ),
       'error' => ErrorMessage(json['reason'] as String),
       _ => throw FormatException('Unknown server message: ${json['type']}'),
     };
@@ -140,26 +145,44 @@ class Welcome extends ServerMessage {
 
   @override
   Map<String, Object?> toJson() => {
-    'type': 'welcome',
-    'code': code,
-    'playerId': playerId,
-    'token': token,
-    'gameId': gameId,
-  };
+        'type': 'welcome',
+        'code': code,
+        'playerId': playerId,
+        'token': token,
+        'gameId': gameId,
+      };
 }
 
 /// Full room snapshot, broadcast after every change.
 class RoomUpdate extends ServerMessage {
-  const RoomUpdate({required this.players, required this.state});
+  const RoomUpdate({required this.players, required this.state, this.timerMs});
   final List<PlayerInfo> players;
   final Map<String, Object?> state;
 
+  /// Milliseconds left on the game's timer, if one is running.
+  final int? timerMs;
+
   @override
   Map<String, Object?> toJson() => {
-    'type': 'room',
-    'players': [for (final p in players) p.toJson()],
-    'state': state,
-  };
+        'type': 'room',
+        'players': [for (final p in players) p.toJson()],
+        'state': state,
+        if (timerMs != null) 'timerMs': timerMs,
+      };
+}
+
+/// A streamed action from another player (see `GameRules.isStreamed`).
+class Relay extends ServerMessage {
+  const Relay({required this.from, required this.action});
+  final String from;
+  final Map<String, Object?> action;
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': 'relay',
+        'from': from,
+        'action': action,
+      };
 }
 
 class ErrorMessage extends ServerMessage {

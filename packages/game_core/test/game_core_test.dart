@@ -17,9 +17,13 @@ void main() {
 
     test('rejects unknown actions', () {
       expect(
-        () => game.apply(game.initialState(['p1'], Random(1)), 'p1', {
-          'type': 'nope',
-        }, Random(1)),
+        () => game.apply(
+            game.initialState(['p1'], Random(1)),
+            'p1',
+            {
+              'type': 'nope',
+            },
+            Random(1)),
         throwsA(isA<IllegalAction>()),
       );
     });
@@ -34,11 +38,14 @@ void main() {
       rounds: 2,
       questions: [
         InSyncQuestion('Tea or coffee?', ['Tea', 'Coffee']),
-        InSyncQuestion('Who cooks better?', [
-          'Me',
-          'You',
-          'Tie',
-        ], personal: true),
+        InSyncQuestion(
+            'Who cooks better?',
+            [
+              'Me',
+              'You',
+              'Tie',
+            ],
+            personal: true),
       ],
     );
 
@@ -49,7 +56,8 @@ void main() {
       Map<String, Object?> s,
       String p,
       Map<String, Object?> a,
-    ) => game.apply(s, p, a, Random(1));
+    ) =>
+        game.apply(s, p, a, Random(1));
 
     int questionId(Map<String, Object?> s) =>
         (s['deck'] as List)[s['round'] as int] as int;
@@ -209,6 +217,194 @@ void main() {
       for (final m in messages) {
         expect(ServerMessage.decode(m.encode()).toJson(), m.toJson());
       }
+    });
+  });
+
+  group('SketchGame', () {
+    const game = SketchGame(rounds: 2, words: ['Cat', 'Dog', 'Sun']);
+    final rng = Random(3);
+
+    Map<String, Object?> act(
+      Map<String, Object?> s,
+      String p,
+      Map<String, Object?> a,
+    ) =>
+        game.apply(s, p, a, rng);
+
+    Map<String, Object?> started() {
+      final s = game.playerJoined(game.initialState(['p1'], rng), 'p2');
+      return act(s, 'p1', {'type': 'start'});
+    }
+
+    List<Object?> strokes(Map<String, Object?> s) => s['strokes'] as List;
+
+    test('the first player draws a hidden word with a 90 second timer', () {
+      final s = started();
+      expect(s['phase'], 'drawing');
+      expect(s['drawer'], 'p1');
+      expect(game.viewFor(s, 'p1')['word'], isIn(['Cat', 'Dog', 'Sun']));
+      expect(game.viewFor(s, 'p2').containsKey('word'), isFalse);
+      final timer = game.timer(s)!;
+      expect(timer.after, const Duration(seconds: 90));
+      expect(timer.action, {'type': 'timeout', 'round': 0});
+      expect(const SketchGame().turnTime, const Duration(seconds: 90));
+    });
+
+    test('strokes are built from streamed segments', () {
+      var s = started();
+      expect(game.isStreamed({'type': 'draw'}), isTrue);
+      s = act(s, 'p1', {
+        'type': 'draw',
+        's': [
+          {
+            'i': 0,
+            'c': 2,
+            'w': 1,
+            'p': [10, 10, 20, 20]
+          },
+        ],
+      });
+      s = act(s, 'p1', {
+        'type': 'draw',
+        's': [
+          {
+            'i': 0,
+            'p': [30, 30]
+          },
+          {
+            'i': 1,
+            'c': 0,
+            'w': 0,
+            'p': [5000, -4]
+          }, // clamped
+          {
+            'i': 7,
+            'p': [1, 1]
+          }, // out of order, dropped
+        ],
+      });
+      expect(strokes(s), [
+        {
+          'c': 2,
+          'w': 1,
+          'p': [10, 10, 20, 20, 30, 30]
+        },
+        {
+          'c': 0,
+          'w': 0,
+          'p': [1000, 0]
+        },
+      ]);
+      // The guesser's copy, built from relays, ends up the same.
+      var view = game.viewFor(started(), 'p2');
+      view = game.applyStreamed(view, 'p1', {
+        'type': 'draw',
+        's': [
+          {
+            'i': 0,
+            'c': 2,
+            'w': 1,
+            'p': [10, 10, 20, 20, 30, 30]
+          },
+          {
+            'i': 1,
+            'c': 0,
+            'w': 0,
+            'p': [5000, -4]
+          },
+        ],
+      });
+      expect(view['strokes'], strokes(s));
+      // Only the drawer's strokes count.
+      expect(game.applyStreamed(view, 'p2', {'type': 'draw', 's': []}),
+          same(view));
+      expect(
+        () => act(s, 'p2', {'type': 'draw', 's': []}),
+        throwsA(isA<IllegalAction>()),
+      );
+    });
+
+    test('undo, clear and skip', () {
+      var s = started();
+      final word = s['word'];
+      s = act(s, 'p1', {'type': 'skip'});
+      expect(s['word'], isNot(word));
+      s = act(s, 'p1', {
+        'type': 'draw',
+        's': [
+          {
+            'i': 0,
+            'p': [1, 1]
+          },
+          {
+            'i': 1,
+            'p': [2, 2]
+          },
+        ],
+      });
+      expect(
+        () => act(s, 'p1', {'type': 'skip'}),
+        throwsA(isA<IllegalAction>()),
+      );
+      s = act(s, 'p1', {'type': 'undo'});
+      expect(strokes(s), hasLength(1));
+      s = act(s, 'p1', {'type': 'clear'});
+      expect(strokes(s), isEmpty);
+    });
+
+    test('guesses, a correct call, and roles swapping', () {
+      var s = started();
+      s = act(s, 'p2', {'type': 'guess', 'text': '  a cat?  '});
+      expect(s['guesses'], ['a cat?']);
+      expect(
+        () => act(s, 'p2', {'type': 'correct'}),
+        throwsA(isA<IllegalAction>()),
+      );
+      s = act(s, 'p1', {'type': 'correct'});
+      expect(s['phase'], 'reveal');
+      expect(s['result'], 'correct');
+      expect(s['score'], 1);
+      expect(game.timer(s), isNull);
+      expect(game.viewFor(s, 'p2')['word'], isNotNull);
+      s = act(s, 'p2', {'type': 'next', 'round': 0});
+      s = act(s, 'p1', {'type': 'next', 'round': 0}); // late duplicate
+      expect(s['round'], 1);
+      expect(s['drawer'], 'p2');
+      expect(game.timer(s)!.key, isNot('turn:0'));
+    });
+
+    test('only the host can time a turn out', () {
+      var s = started();
+      expect(act(s, 'p2', {'type': 'timeout', 'round': 0}), same(s));
+      expect(act(s, hostPlayerId, {'type': 'timeout', 'round': 9}), same(s));
+      s = act(s, hostPlayerId, {'type': 'timeout', 'round': 0});
+      expect(s['result'], 'timeout');
+      expect(s['score'], 0);
+      s = act(s, 'p1', {'type': 'next', 'round': 0});
+      s = act(s, hostPlayerId, {'type': 'timeout', 'round': 1});
+      s = act(s, 'p1', {'type': 'next', 'round': 1});
+      expect(s['phase'], 'done');
+      expect(s['history'], hasLength(2));
+    });
+
+    test('words do not repeat until the list runs out', () {
+      var s = started();
+      final drawn = <Object?>{s['word']};
+      s = act(s, 'p1', {'type': 'skip'});
+      drawn.add(s['word']);
+      s = act(s, 'p1', {'type': 'skip'});
+      drawn.add(s['word']);
+      expect(drawn, hasLength(3));
+      expect(game.viewFor(s, 'p1').containsKey('seen'), isFalse);
+    });
+
+    test('the real word list has no duplicates', () {
+      expect(sketchWords.length, greaterThanOrEqualTo(150));
+      expect(
+        sketchWords.map((w) => w.toLowerCase()).toSet(),
+        hasLength(sketchWords.length),
+      );
+      expect(games['sketch'], isA<SketchGame>());
     });
   });
 }

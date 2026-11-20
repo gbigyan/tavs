@@ -29,6 +29,25 @@ class Room {
   Timer? expiry;
   int _nextId = 1;
 
+  // The game's own timer (see GameRules.timer).
+  String? timerKey;
+  Timer? turnTimer;
+  DateTime? timerEndsAt;
+
+  void cancelTimer() {
+    turnTimer?.cancel();
+    turnTimer = null;
+    timerKey = null;
+    timerEndsAt = null;
+  }
+
+  /// Stops every timer, for a room that is being thrown away.
+  void dispose() {
+    expiry?.cancel();
+    expiry = null;
+    cancelTimer();
+  }
+
   String nextPlayerId() => 'p${_nextId++}';
 
   bool get isFull => seats.length >= capacity;
@@ -48,13 +67,26 @@ class Room {
       for (final s in seats.values)
         PlayerInfo(id: s.id, name: s.name, connected: s.connected),
     ];
+    final timerMs = timerEndsAt
+        ?.difference(DateTime.now())
+        .inMilliseconds
+        .clamp(0, 1 << 31);
     for (final seat in seats.values) {
       final socket = seat.socket;
       if (socket == null) continue;
       socket.add(RoomUpdate(
         players: players,
         state: game.viewFor(state, seat.id),
+        timerMs: timerMs,
       ).encode());
+    }
+  }
+
+  /// Passes a streamed action from [fromId] to everyone else.
+  void relay(String fromId, Map<String, Object?> action) {
+    final message = Relay(from: fromId, action: action).encode();
+    for (final seat in seats.values) {
+      if (seat.id != fromId) seat.socket?.add(message);
     }
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../games/in_sync_view.dart';
+import '../games/sketch_view.dart';
 import '../net/game_client.dart';
 
 class RoomScreen extends StatelessWidget {
@@ -52,9 +53,11 @@ class RoomScreen extends StatelessWidget {
                         'and code ${client.code}',
                   ),
                 Expanded(
-                  child: client.gameId == 'in_sync'
-                      ? InSyncView(client: client)
-                      : _CounterView(client: client),
+                  child: switch (client.gameId) {
+                    'in_sync' => InSyncView(client: client),
+                    'sketch' => SketchView(client: client),
+                    _ => _CounterView(client: client),
+                  },
                 ),
               ],
             ),

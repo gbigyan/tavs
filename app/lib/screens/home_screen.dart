@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:game_core/game_core.dart';
 
 import '../host/local_host.dart';
 import '../net/game_client.dart';
@@ -7,8 +8,20 @@ import '../net/saved_session.dart';
 import '../net/server_url.dart';
 import 'room_screen.dart';
 
-/// The game a new room starts with.
-const _gameId = 'in_sync';
+/// Games offered on the home screen, with a one-line pitch each.
+const _gameChoices = [
+  (
+    id: 'in_sync',
+    icon: Icons.favorite,
+    pitch: 'Answer the same questions apart, and see how well you match.'
+  ),
+  (
+    id: 'sketch',
+    icon: Icons.brush,
+    pitch:
+        'One of you draws a secret word, the other guesses before time runs out.'
+  ),
+];
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -25,6 +38,7 @@ class _HomeScreenState extends State<HomeScreen> {
   // Only shown in the native app; the web app talks to the server it came from.
   final _host = TextEditingController(text: '127.0.0.1:$_port');
   bool _busy = false;
+  String _gameId = _gameChoices.first.id;
 
   /// Opened from an invite link: lead with joining, not creating.
   late final bool _invited = _code.text.isNotEmpty;
@@ -155,6 +169,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (shareAddress != null) await LocalHost.stop();
   }
 
+  /// " Sketch It" when the invite link names a game we know.
+  String _invitedGame() {
+    final name = games[inviteGameFromLink()]?.displayName;
+    return name == null ? '' : ' $name';
+  }
+
   void _toast(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -176,6 +196,33 @@ class _HomeScreenState extends State<HomeScreen> {
             label: const Text('Start a new game'),
             style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
           );
+
+    final pitch = _gameChoices.firstWhere((g) => g.id == _gameId).pitch;
+    final gamePicker = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SegmentedButton<String>(
+          segments: [
+            for (final g in _gameChoices)
+              ButtonSegment(
+                value: g.id,
+                icon: Icon(g.icon),
+                label: Text(games[g.id]?.displayName ?? g.id),
+              ),
+          ],
+          selected: {_gameId},
+          showSelectedIcon: false,
+          onSelectionChanged: (s) => setState(() => _gameId = s.first),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          pitch,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium
+              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+      ],
+    );
 
     final joinSection = [
       TextField(
@@ -217,9 +264,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 8),
                   Text(
                     _invited
-                        ? 'Your partner invited you to play In Sync.'
-                        : 'In Sync: answer the same questions apart, '
-                            'and see how well you match.',
+                        ? 'Your partner invited you to play${_invitedGame()}.'
+                        : 'Little games for two, wherever you both are.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyLarge
                         ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -236,7 +282,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     onSubmitted: (_) => _invited ? _join() : _create(),
                   ),
                   const SizedBox(height: 24),
-                  if (_invited) ...joinSection else createButton,
+                  if (_invited)
+                    ...joinSection
+                  else ...[
+                    gamePicker,
+                    const SizedBox(height: 16),
+                    createButton,
+                  ],
                   if (LocalHost.supported) ...[
                     const SizedBox(height: 8),
                     OutlinedButton.icon(

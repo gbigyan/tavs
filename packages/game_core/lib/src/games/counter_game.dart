@@ -21,9 +21,9 @@ class CounterGame extends GameRules {
 
   @override
   Map<String, Object?> initialState(List<String> playerIds, Random random) => {
-    'count': 0,
-    'lastBy': null,
-  };
+        'count': 0,
+        'lastBy': null,
+      };
 
   @override
   Map<String, Object?> apply(
