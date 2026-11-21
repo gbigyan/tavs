@@ -221,7 +221,7 @@ void main() {
   });
 
   group('SketchGame', () {
-    const game = SketchGame(rounds: 2, words: ['Cat', 'Dog', 'Sun']);
+    const game = SketchGame(words: ['Cat', 'Dog', 'Sun', 'Hat']);
     final rng = Random(3);
 
     Map<String, Object?> act(
@@ -231,27 +231,93 @@ void main() {
     ) =>
         game.apply(s, p, a, rng);
 
-    Map<String, Object?> started() {
-      final s = game.playerJoined(game.initialState(['p1'], rng), 'p2');
-      return act(s, 'p1', {'type': 'start'});
+    Map<String, Object?> lobby(List<String> players) {
+      var s = game.initialState([players.first], rng);
+      for (final p in players.skip(1)) {
+        s = game.playerJoined(s, p);
+      }
+      return s;
     }
 
-    List<Object?> strokes(Map<String, Object?> s) => s['strokes'] as List;
+    Map<String, Object?> started(List<String> players, {int turnsEach = 1}) =>
+        act(lobby(players), players.first,
+            {'type': 'start', 'turnsEach': turnsEach});
 
-    test('the first player draws a hidden word with a 90 second timer', () {
-      final s = started();
+    Map<String, Object?> scores(Map<String, Object?> s) =>
+        Map<String, Object?>.from(s['scores'] as Map);
+
+    test('allows up to 8 players and the first player draws first', () {
+      expect(game.maxPlayers, 8);
+      final s = started(['p1', 'p2', 'p3']);
       expect(s['phase'], 'drawing');
       expect(s['drawer'], 'p1');
-      expect(game.viewFor(s, 'p1')['word'], isIn(['Cat', 'Dog', 'Sun']));
+      expect(game.viewFor(s, 'p1')['word'], isNotNull);
       expect(game.viewFor(s, 'p2').containsKey('word'), isFalse);
-      final timer = game.timer(s)!;
-      expect(timer.after, const Duration(seconds: 90));
-      expect(timer.action, {'type': 'timeout', 'round': 0});
-      expect(const SketchGame().turnTime, const Duration(seconds: 90));
+      expect(game.viewFor(s, 'p3').containsKey('word'), isFalse);
+      expect(game.timer(s)!.after, const Duration(seconds: 90));
+    });
+
+    test('everyone draws turnsEach times in order, then the game ends', () {
+      var s = started(['p1', 'p2', 'p3'], turnsEach: 2);
+      final drawers = <Object?>[];
+      while (s['phase'] != 'done') {
+        drawers.add(s['drawer']);
+        s = act(s, hostPlayerId, {'type': 'timeout', 'round': s['round']});
+        s = act(s, hostPlayerId, {'type': 'next', 'round': s['round']});
+      }
+      expect(drawers, ['p1', 'p2', 'p3', 'p1', 'p2', 'p3']);
+      expect(SketchGame.turnProgress(s), (6, 6));
+    });
+
+    test('the drawer picks who got it; faster guesses score more', () {
+      var s = started(['p1', 'p2', 'p3']);
+      s = act(s, 'p3', {'type': 'guess', 'text': ' cat '});
+      expect(s['guesses'], [
+        {'by': 'p3', 'text': 'cat'},
+      ]);
+      expect(
+        () => act(s, 'p1', {'type': 'correct', 'by': 'p1'}),
+        throwsA(isA<IllegalAction>()),
+      );
+      expect(
+        () => act(s, 'p2', {'type': 'correct', 'by': 'p3'}),
+        throwsA(isA<IllegalAction>()),
+      );
+      // 80 of 90 seconds left: within the first 15, full points.
+      s = act(s, 'p1', {'type': 'correct', 'by': 'p3', timerLeftKey: 80000});
+      expect(s['phase'], 'reveal');
+      expect(s['winner'], 'p3');
+      expect(s['points'], 10);
+      expect(scores(s), {'p1': 3, 'p2': 0, 'p3': 10});
+      expect(game.viewFor(s, 'p2')['word'], isNotNull);
+    });
+
+    test('guess points slide from 10 to 3 over the turn', () {
+      expect(game.guessPoints(const Duration(seconds: 90)), 10);
+      expect(game.guessPoints(const Duration(seconds: 75)), 10);
+      expect(game.guessPoints(const Duration(seconds: 37, milliseconds: 500)),
+          7); // Halfway down the slide.
+      expect(game.guessPoints(Duration.zero), 3);
+      expect(game.guessPoints(null), 10);
+    });
+
+    test('a timeout scores nobody, and the reveal moves on by itself', () {
+      var s = started(['p1', 'p2']);
+      expect(act(s, 'p2', {'type': 'timeout', 'round': 0}), same(s));
+      s = act(s, hostPlayerId, {'type': 'timeout', 'round': 0});
+      expect(s['result'], 'timeout');
+      expect(scores(s), {'p1': 0, 'p2': 0});
+      final reveal = game.timer(s)!;
+      expect(reveal.key, 'reveal:0');
+      expect(reveal.after, const Duration(seconds: 10));
+      s = act(s, hostPlayerId, reveal.action);
+      expect(s['drawer'], 'p2');
+      // A late tap on "next" from the old reveal is ignored.
+      expect(act(s, 'p1', {'type': 'next', 'round': 0}), same(s));
     });
 
     test('strokes are built from streamed segments', () {
-      var s = started();
+      var s = started(['p1', 'p2']);
       expect(game.isStreamed({'type': 'draw'}), isTrue);
       s = act(s, 'p1', {
         'type': 'draw',
@@ -283,7 +349,7 @@ void main() {
           }, // out of order, dropped
         ],
       });
-      expect(strokes(s), [
+      expect(s['strokes'], [
         {
           'c': 2,
           'w': 1,
@@ -295,8 +361,7 @@ void main() {
           'p': [1000, 0]
         },
       ]);
-      // The guesser's copy, built from relays, ends up the same.
-      var view = game.viewFor(started(), 'p2');
+      var view = game.viewFor(started(['p1', 'p2']), 'p2');
       view = game.applyStreamed(view, 'p1', {
         'type': 'draw',
         's': [
@@ -314,8 +379,7 @@ void main() {
           },
         ],
       });
-      expect(view['strokes'], strokes(s));
-      // Only the drawer's strokes count.
+      expect(view['strokes'], s['strokes']);
       expect(game.applyStreamed(view, 'p2', {'type': 'draw', 's': []}),
           same(view));
       expect(
@@ -325,7 +389,7 @@ void main() {
     });
 
     test('undo, clear and skip', () {
-      var s = started();
+      var s = started(['p1', 'p2']);
       final word = s['word'];
       s = act(s, 'p1', {'type': 'skip'});
       expect(s['word'], isNot(word));
@@ -347,55 +411,39 @@ void main() {
         throwsA(isA<IllegalAction>()),
       );
       s = act(s, 'p1', {'type': 'undo'});
-      expect(strokes(s), hasLength(1));
+      expect(s['strokes'], hasLength(1));
       s = act(s, 'p1', {'type': 'clear'});
-      expect(strokes(s), isEmpty);
+      expect(s['strokes'], isEmpty);
     });
 
-    test('guesses, a correct call, and roles swapping', () {
-      var s = started();
-      s = act(s, 'p2', {'type': 'guess', 'text': '  a cat?  '});
-      expect(s['guesses'], ['a cat?']);
-      expect(
-        () => act(s, 'p2', {'type': 'correct'}),
-        throwsA(isA<IllegalAction>()),
-      );
-      s = act(s, 'p1', {'type': 'correct'});
-      expect(s['phase'], 'reveal');
-      expect(s['result'], 'correct');
-      expect(s['score'], 1);
-      expect(game.timer(s), isNull);
-      expect(game.viewFor(s, 'p2')['word'], isNotNull);
-      s = act(s, 'p2', {'type': 'next', 'round': 0});
-      s = act(s, 'p1', {'type': 'next', 'round': 0}); // late duplicate
-      expect(s['round'], 1);
-      expect(s['drawer'], 'p2');
-      expect(game.timer(s)!.key, isNot('turn:0'));
-    });
-
-    test('only the host can time a turn out', () {
-      var s = started();
-      expect(act(s, 'p2', {'type': 'timeout', 'round': 0}), same(s));
-      expect(act(s, hostPlayerId, {'type': 'timeout', 'round': 9}), same(s));
+    test('a late joiner enters the rotation; a leaving drawer is skipped', () {
+      var s = started(['p1', 'p2']);
+      s = game.playerJoined(s, 'p3');
+      expect(scores(s)['p3'], 0);
+      expect(SketchGame.turnProgress(s), (1, 3));
       s = act(s, hostPlayerId, {'type': 'timeout', 'round': 0});
-      expect(s['result'], 'timeout');
-      expect(s['score'], 0);
-      s = act(s, 'p1', {'type': 'next', 'round': 0});
-      s = act(s, hostPlayerId, {'type': 'timeout', 'round': 1});
-      s = act(s, 'p1', {'type': 'next', 'round': 1});
-      expect(s['phase'], 'done');
-      expect(s['history'], hasLength(2));
+      s = act(s, hostPlayerId, {'type': 'next', 'round': 0});
+      expect(s['drawer'], 'p2');
+      s = game.playerLeft(s, 'p2');
+      expect(s['phase'], 'reveal');
+      expect(s['result'], 'skipped');
+      s = act(s, hostPlayerId, {'type': 'next', 'round': 1});
+      expect(s['drawer'], 'p3');
+      s = game.playerLeft(s, 'p1');
+      expect(s['phase'], 'lobby'); // Only one player left.
     });
 
-    test('words do not repeat until the list runs out', () {
-      var s = started();
-      final drawn = <Object?>{s['word']};
-      s = act(s, 'p1', {'type': 'skip'});
-      drawn.add(s['word']);
-      s = act(s, 'p1', {'type': 'skip'});
-      drawn.add(s['word']);
-      expect(drawn, hasLength(3));
-      expect(game.viewFor(s, 'p1').containsKey('seen'), isFalse);
+    test('replaying resets scores and keeps the turns setting', () {
+      var s = started(['p1', 'p2']);
+      s = act(s, 'p1', {'type': 'correct', 'by': 'p2'});
+      s = act(s, hostPlayerId, {'type': 'next', 'round': 0});
+      s = act(s, 'p2', {'type': 'correct', 'by': 'p1'});
+      s = act(s, hostPlayerId, {'type': 'next', 'round': 1});
+      expect(s['phase'], 'done');
+      expect(scores(s), {'p1': 13, 'p2': 13});
+      s = act(s, 'p2', {'type': 'start'});
+      expect(s['turnsEach'], 1);
+      expect(scores(s), {'p1': 0, 'p2': 0});
     });
 
     test('the real word list has no duplicates', () {

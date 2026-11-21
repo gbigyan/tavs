@@ -80,6 +80,11 @@ abstract class GameRules {
 /// The player id the host uses for moves it makes itself.
 const hostPlayerId = '';
 
+/// While a game timer runs, the host adds this key to every action it
+/// applies: the milliseconds left, by the host's clock. Anything a client
+/// sent under this key is replaced, so speed bonuses cannot be faked.
+const timerLeftKey = 'timerLeftMs';
+
 /// See [GameRules.timer].
 class GameTimer {
   const GameTimer({

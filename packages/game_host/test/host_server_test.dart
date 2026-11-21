@@ -1,10 +1,45 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:async/async.dart';
 import 'package:game_core/game_core.dart';
 import 'package:game_host/game_host.dart';
 import 'package:test/test.dart';
+
+/// Records the time left the host stamped on each action.
+class _ProbeGame extends GameRules {
+  const _ProbeGame();
+
+  @override
+  String get id => 'probe';
+  @override
+  String get displayName => 'Probe';
+  @override
+  int get minPlayers => 1;
+  @override
+  int get maxPlayers => 2;
+
+  @override
+  Map<String, Object?> initialState(List<String> playerIds, Random random) =>
+      {'seen': null};
+
+  @override
+  Map<String, Object?> apply(
+    Map<String, Object?> state,
+    String playerId,
+    Map<String, Object?> action,
+    Random random,
+  ) =>
+      {'seen': action[timerLeftKey] ?? 'none'};
+
+  @override
+  GameTimer? timer(Map<String, Object?> state) => const GameTimer(
+        key: 'only',
+        after: Duration(seconds: 30),
+        action: {'type': 'tick'},
+      );
+}
 
 class _Client {
   _Client(this.socket)
@@ -239,6 +274,21 @@ void main() {
     await second.close();
   });
 
+  test('the host stamps the time left on actions, overruling clients',
+      () async {
+    final probe = HostServer(port: 0, catalog: {'probe': const _ProbeGame()});
+    await probe.start(address: InternetAddress.loopbackIPv4);
+    final c = _Client(
+        await WebSocket.connect('ws://127.0.0.1:${probe.boundPort}/ws'));
+    c.send(const CreateRoom(name: 'A', gameId: 'probe'));
+    await c.next<Welcome>();
+    c.send(const SendAction({'type': 'x', timerLeftKey: 999999}));
+    final u = await c.next<RoomUpdate>((u) => u.state['seen'] != null);
+    expect(u.state['seen'], inInclusiveRange(29000, 30000));
+    await c.close();
+    await probe.stop();
+  });
+
   group('Sketch It', () {
     late HostServer quick;
 
@@ -247,7 +297,8 @@ void main() {
         port: 0,
         catalog: {
           'sketch': const SketchGame(
-            turnTime: Duration(milliseconds: 300),
+            turnTime: Duration(milliseconds: 400),
+            revealTime: Duration(milliseconds: 300),
             words: ['Cat', 'Dog'],
           ),
         },
@@ -257,22 +308,34 @@ void main() {
 
     tearDown(() => quick.stop());
 
-    Future<(_Client, _Client)> pair() async {
+    Future<List<_Client>> group(int count) async {
       final url = 'ws://127.0.0.1:${quick.boundPort}/ws';
-      final ana = _Client(await WebSocket.connect(url));
-      ana.send(const CreateRoom(name: 'Ana', gameId: 'sketch'));
-      final code = (await ana.next<Welcome>()).code;
-      final ben = _Client(await WebSocket.connect(url));
-      ben.send(JoinRoom(code: code, name: 'Ben'));
-      await ben.next<Welcome>();
-      ana.send(const SendAction({'type': 'start'}));
-      await ana.next<RoomUpdate>((u) => u.state['phase'] == 'drawing');
-      await ben.next<RoomUpdate>((u) => u.state['phase'] == 'drawing');
-      return (ana, ben);
+      final first = _Client(await WebSocket.connect(url));
+      first.send(const CreateRoom(name: 'P1', gameId: 'sketch'));
+      final code = (await first.next<Welcome>()).code;
+      final all = [first];
+      for (var i = 2; i <= count; i++) {
+        final c = _Client(await WebSocket.connect(url));
+        c.send(JoinRoom(code: code, name: 'P$i'));
+        await c.next<Welcome>();
+        all.add(c);
+      }
+      first.send(const SendAction({'type': 'start', 'turnsEach': 1}));
+      for (final c in all) {
+        await c.next<RoomUpdate>((u) => u.state['phase'] == 'drawing');
+      }
+      return all;
     }
 
-    test('strokes are relayed to the guesser only', () async {
-      final (ana, ben) = await pair();
+    Future<void> closeAll(List<_Client> clients) async {
+      for (final c in clients) {
+        await c.close();
+      }
+    }
+
+    test('three players join; strokes reach both guessers only', () async {
+      final players = await group(3);
+      final [drawer, g1, g2] = players;
       const draw = {
         'type': 'draw',
         's': [
@@ -284,14 +347,14 @@ void main() {
           },
         ],
       };
-      ana.send(const SendAction(draw));
-      final relay = await ben.next<Relay>();
-      expect(relay.from, 'p1');
-      expect(relay.action, draw);
-      // A full update afterwards carries the stroke too, and the drawer
-      // never got its own stroke back as a relay.
-      ben.send(const SendAction({'type': 'guess', 'text': 'cat'}));
-      final update = await ana
+      drawer.send(const SendAction(draw));
+      for (final g in [g1, g2]) {
+        final relay = await g.next<Relay>();
+        expect(relay.from, 'p1');
+        expect(relay.action, draw);
+      }
+      g1.send(const SendAction({'type': 'guess', 'text': 'cat'}));
+      final update = await drawer
           .next<RoomUpdate>((u) => (u.state['guesses'] as List).isNotEmpty);
       expect(update.state['strokes'], [
         {
@@ -300,41 +363,37 @@ void main() {
           'p': [100, 100, 200, 200]
         },
       ]);
-      await ana.close();
-      await ben.close();
+      await closeAll(players);
     });
 
-    test('the host ends the turn when time runs out', () async {
-      final (ana, ben) = await pair();
-      final started = DateTime.now();
-      final update =
-          await ben.next<RoomUpdate>((u) => u.state['phase'] == 'reveal');
-      expect(update.state['result'], 'timeout');
-      expect(update.state['word'], isIn(['Cat', 'Dog']));
-      expect(update.timerMs, isNull);
-      expect(DateTime.now().difference(started).inMilliseconds, lessThan(2000));
-      await ana.close();
-      await ben.close();
-    });
-
-    test('updates carry the time left, and "correct" stops the timer',
-        () async {
-      final (ana, ben) = await pair();
-      ben.send(const SendAction({'type': 'guess', 'text': 'dog'}));
-      final update = await ana.next<RoomUpdate>(
-          (u) => (u.state['guesses'] as List?)?.isNotEmpty ?? false);
-      expect(update.timerMs, inInclusiveRange(1, 300));
-      ana.send(const SendAction({'type': 'correct'}));
+    test('the drawer marks who got it; both score', () async {
+      final players = await group(2);
+      final [drawer, guesser] = players;
+      // A client claiming the full clock is overruled by the host's.
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      drawer.send(const SendAction(
+          {'type': 'correct', 'by': 'p2', timerLeftKey: 999999}));
       final reveal =
-          await ben.next<RoomUpdate>((u) => u.state['phase'] == 'reveal');
-      expect(reveal.state['result'], 'correct');
-      // Well past the old deadline: no stray timeout arrives.
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      ana.send(const SendAction({'type': 'guess', 'text': 'x'})); // ignored
-      final again = await ben.next<RoomUpdate>();
-      expect(again.state['result'], 'correct');
-      await ana.close();
-      await ben.close();
+          await guesser.next<RoomUpdate>((u) => u.state['phase'] == 'reveal');
+      expect(reveal.state['winner'], 'p2');
+      // Within the first 15 seconds: full points.
+      expect(reveal.state['points'], 10);
+      expect((reveal.state['scores'] as Map)['p1'], 3);
+      expect(reveal.timerMs, inInclusiveRange(1, 300));
+      await closeAll(players);
+    });
+
+    test('time runs out, then the reveal moves on by itself', () async {
+      final players = await group(2);
+      final guesser = players[1];
+      final reveal =
+          await guesser.next<RoomUpdate>((u) => u.state['phase'] == 'reveal');
+      expect(reveal.state['result'], 'timeout');
+      expect(reveal.state['word'], isIn(['Cat', 'Dog']));
+      final next = await guesser.next<RoomUpdate>(
+          (u) => u.state['phase'] == 'drawing' || u.state['phase'] == 'done');
+      expect(next.state['drawer'], 'p2');
+      await closeAll(players);
     });
   });
 }

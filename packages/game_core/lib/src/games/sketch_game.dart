@@ -3,37 +3,56 @@ import 'dart:math';
 import '../game.dart';
 import 'sketch_words.dart';
 
-/// Sketch It: one partner draws a random word while the other watches the
-/// drawing appear live and guesses. The drawer marks the guess correct, or
-/// the turn ends when the timer runs out. Roles swap every round.
+/// Sketch It: players take turns drawing a random word while everyone else
+/// watches it appear live and guesses. The drawer marks who got it first;
+/// faster guesses score more, and the drawer scores too. Otherwise the
+/// turn ends when the timer runs out.
 ///
 /// Phases: `lobby` → `drawing` ⇄ `reveal` → `done` (→ `drawing` on replay).
+///
+/// Turns go round the players in join order until everyone has drawn
+/// `turnsEach` times. Someone who joins mid-game is added to the rotation;
+/// if the drawer leaves, their turn is skipped. Fewer than two players
+/// sends the room back to the lobby.
 ///
 /// Drawings are lists of strokes on a 1000×1000 canvas:
 /// `{c: colour index, w: width index, p: [x0, y0, x1, y1, …]}`.
 ///
 /// Actions (drawer unless noted):
-/// - `{type: start}` from `lobby` or `done`, needs two players. Anyone.
+/// - `{type: start, turnsEach?}` from `lobby` or `done`. Anyone.
 /// - `{type: draw, s: [{i, c, w, p}, …]}` adds points. Segment `i` equal to
 ///   the stroke count starts a new stroke; the last index extends it.
-///   Streamed: relayed to the guesser instead of a full update.
+///   Streamed: relayed to the others instead of a full update.
 /// - `{type: undo}`, `{type: clear}`.
 /// - `{type: skip}` swaps the word, only while the canvas is empty.
-/// - `{type: guess, text}` from the guesser.
-/// - `{type: correct}` ends the turn with a point.
+/// - `{type: guess, text}` from a guesser.
+/// - `{type: correct, by}` ends the turn: [by] guessed it first.
 /// - `{type: timeout, round}` from the host when time runs out.
-/// - `{type: next, round}` from `reveal`. Anyone.
+/// - `{type: next, round}` from `reveal`. Anyone, or the host after a pause.
 class SketchGame extends GameRules {
   const SketchGame({
-    this.rounds = 6,
     this.turnTime = const Duration(seconds: 90),
+    this.revealTime = const Duration(seconds: 10),
     this.words = sketchWords,
   });
 
-  /// Turns per game. Players take turns drawing, so keep it even.
-  final int rounds;
   final Duration turnTime;
+
+  /// How long the answer shows before the next turn starts by itself.
+  final Duration revealTime;
   final List<String> words;
+
+  /// Choices offered for how many times each player draws.
+  static const turnsEachOptions = [3, 5, 7];
+  static const defaultTurnsEach = 5;
+
+  /// Points for the first correct guess: [maxGuessPoints] within
+  /// [fullPointsFor] of the start, sliding down to [minGuessPoints] at the
+  /// buzzer. The drawer gets [drawerPoints] whenever someone gets it.
+  static const maxGuessPoints = 10;
+  static const minGuessPoints = 3;
+  static const drawerPoints = 3;
+  static const fullPointsFor = Duration(seconds: 15);
 
   static const colorCount = 6;
   static const widthCount = 3;
@@ -43,7 +62,7 @@ class SketchGame extends GameRules {
   /// cannot grow the room without limit.
   static const maxCoordinates = 40000;
 
-  static const maxGuesses = 30;
+  static const maxGuesses = 40;
   static const maxGuessLength = 40;
 
   @override
@@ -56,16 +75,17 @@ class SketchGame extends GameRules {
   int get minPlayers => 2;
 
   @override
-  int get maxPlayers => 2;
+  int get maxPlayers => 8;
 
   @override
   Map<String, Object?> initialState(List<String> playerIds, Random random) => {
         'phase': 'lobby',
         'players': List<String>.of(playerIds),
-        'rounds': rounds,
+        'turnsEach': defaultTurnsEach,
         'turnSeconds': turnTime.inSeconds,
         'round': 0,
-        'score': 0,
+        'scores': <String, Object?>{for (final p in playerIds) p: 0},
+        'drawCounts': <String, Object?>{},
         'history': <Object?>[],
       };
 
@@ -81,24 +101,31 @@ class SketchGame extends GameRules {
 
     if (type == 'start') {
       if (phase == 'drawing' || phase == 'reveal') return state;
-      if (_players(state).length < 2) {
-        throw const IllegalAction('Waiting for your partner to join');
+      final players = _players(state);
+      if (players.length < 2) {
+        throw const IllegalAction('Waiting for at least one more player');
       }
+      final requested = action['turnsEach'];
+      final turnsEach = requested is int && requested >= 1 && requested <= 10
+          ? requested
+          : state['turnsEach'] as int? ?? defaultTurnsEach;
       return _startTurn({
         ...state,
+        'turnsEach': turnsEach,
         'round': 0,
-        'score': 0,
+        'scores': <String, Object?>{for (final p in players) p: 0},
+        'drawCounts': <String, Object?>{},
         'history': <Object?>[],
+        'drawer': null,
       }, random);
     }
 
     if (type == 'next') {
       if (phase != 'reveal' || action['round'] != state['round']) return state;
-      final next = (state['round'] as int) + 1;
-      if (next >= (state['rounds'] as int)) {
-        return {...state, 'round': next, 'phase': 'done'};
-      }
-      return _startTurn({...state, 'round': next}, random);
+      return _startTurn({
+        ...state,
+        'round': (state['round'] as int) + 1,
+      }, random);
     }
 
     if (type == 'timeout') {
@@ -107,22 +134,26 @@ class SketchGame extends GameRules {
           action['round'] != state['round']) {
         return state;
       }
-      return _endTurn(state, correct: false);
+      return _endTurn(state, result: 'timeout');
     }
 
     // Everything else happens during a turn.
-    if (phase != 'drawing') return state;
+    if (phase != 'drawing' || !_players(state).contains(playerId)) {
+      return state;
+    }
     final isDrawer = playerId == state['drawer'];
 
     if (type == 'guess') {
-      if (isDrawer) throw const IllegalAction('You are drawing this round');
-      if (!_players(state).contains(playerId)) return state;
+      if (isDrawer) throw const IllegalAction('You are drawing this turn');
       var text = (action['text'] as String? ?? '').trim();
       if (text.isEmpty) return state;
       if (text.length > maxGuessLength) {
         text = text.substring(0, maxGuessLength);
       }
-      final guesses = [..._list(state['guesses']), text];
+      final guesses = [
+        ..._list(state['guesses']),
+        {'by': playerId, 'text': text},
+      ];
       return {
         ...state,
         'guesses': guesses.length > maxGuesses
@@ -148,10 +179,36 @@ class SketchGame extends GameRules {
         }
         return _withNewWord(state, random);
       case 'correct':
-        return _endTurn(state, correct: true);
+        final by = action['by'];
+        if (by is! String || by == playerId || !_players(state).contains(by)) {
+          throw const IllegalAction('Pick who guessed it');
+        }
+        final left = action[timerLeftKey];
+        return _endTurn(
+          state,
+          result: 'correct',
+          winner: by,
+          points:
+              guessPoints(left is int ? Duration(milliseconds: left) : null),
+        );
       default:
         throw IllegalAction('Unknown action: $type');
     }
+  }
+
+  /// Points for a correct guess made with [left] on the clock (null when
+  /// unknown, which counts as instant).
+  int guessPoints(Duration? left) {
+    if (left == null) return maxGuessPoints;
+    final elapsed = turnTime - left;
+    if (elapsed <= fullPointsFor) return maxGuessPoints;
+    final slide = turnTime - fullPointsFor;
+    if (slide <= Duration.zero) return minGuessPoints;
+    final fraction =
+        ((elapsed - fullPointsFor).inMilliseconds / slide.inMilliseconds)
+            .clamp(0.0, 1.0);
+    return (maxGuessPoints - (maxGuessPoints - minGuessPoints) * fraction)
+        .round();
   }
 
   @override
@@ -173,13 +230,20 @@ class SketchGame extends GameRules {
 
   @override
   GameTimer? timer(Map<String, Object?> state) {
-    if (state['phase'] != 'drawing') return null;
     final round = state['round'];
-    return GameTimer(
-      key: 'turn:$round',
-      after: turnTime,
-      action: {'type': 'timeout', 'round': round},
-    );
+    return switch (state['phase']) {
+      'drawing' => GameTimer(
+          key: 'turn:$round',
+          after: turnTime,
+          action: {'type': 'timeout', 'round': round},
+        ),
+      'reveal' => GameTimer(
+          key: 'reveal:$round',
+          after: revealTime,
+          action: {'type': 'next', 'round': round},
+        ),
+      _ => null,
+    };
   }
 
   @override
@@ -189,24 +253,35 @@ class SketchGame extends GameRules {
   ) {
     final players = _players(state);
     if (players.contains(playerId)) return state;
+    // A newcomer joins the rotation with no turns drawn yet.
     return {
       ...state,
       'players': [...players, playerId],
+      'scores': {..._map(state['scores']), playerId: 0},
     };
   }
 
   @override
   Map<String, Object?> playerLeft(Map<String, Object?> state, String playerId) {
-    return {
-      ...state,
-      'players': [
-        for (final p in _players(state))
-          if (p != playerId) p,
-      ],
-      'phase': 'lobby',
-      'strokes': <Object?>[],
-      'guesses': <Object?>[],
-    };
+    final players = [
+      for (final p in _players(state))
+        if (p != playerId) p,
+    ];
+    final next = {...state, 'players': players};
+    if (players.length < 2) {
+      return {
+        ...next,
+        'phase': 'lobby',
+        'drawer': null,
+        'strokes': <Object?>[],
+        'guesses': <Object?>[],
+      };
+    }
+    // The drawer left mid-turn: nobody can finish that drawing.
+    if (state['phase'] == 'drawing' && state['drawer'] == playerId) {
+      return _endTurn(next, result: 'skipped');
+    }
+    return next;
   }
 
   @override
@@ -221,7 +296,7 @@ class SketchGame extends GameRules {
   // -------------------------------------------------------------------------
 
   /// Adds the draw segments [raw] to [state]'s strokes. Shared by the host,
-  /// the guesser's copy and the drawer's own copy, so all three agree.
+  /// the guessers' copies and the drawer's own copy, so all agree.
   static Map<String, Object?> addSegments(
     Map<String, Object?> state,
     Object? raw,
@@ -270,16 +345,48 @@ class SketchGame extends GameRules {
     return out;
   }
 
-  Map<String, Object?> _startTurn(Map<String, Object?> state, Random random) {
+  /// The next player in join order, after the last drawer, who still has
+  /// turns left; null when everyone has drawn their share.
+  static String? nextDrawer(Map<String, Object?> state) {
     final players = _players(state);
-    final round = state['round'] as int;
+    if (players.isEmpty) return null;
+    final counts = _map(state['drawCounts']);
+    final turnsEach = state['turnsEach'] as int? ?? defaultTurnsEach;
+    final last = players.indexOf(state['drawer'] as String? ?? '');
+    for (var step = 1; step <= players.length; step++) {
+      final p = players[(last + step) % players.length];
+      if ((counts[p] as int? ?? 0) < turnsEach) return p;
+    }
+    return null;
+  }
+
+  /// Turns played so far (including the current one) and the total, for
+  /// "Turn 4 of 15". Both count only the players still here.
+  static (int, int) turnProgress(Map<String, Object?> state) {
+    final players = _players(state);
+    final counts = _map(state['drawCounts']);
+    final turnsEach = state['turnsEach'] as int? ?? defaultTurnsEach;
+    final played =
+        players.fold<int>(0, (sum, p) => sum + (counts[p] as int? ?? 0));
+    return (played, players.length * turnsEach);
+  }
+
+  Map<String, Object?> _startTurn(Map<String, Object?> state, Random random) {
+    final drawer = nextDrawer(state);
+    if (drawer == null) {
+      return {...state, 'phase': 'done', 'drawer': null};
+    }
+    final counts = _map(state['drawCounts']);
     return _withNewWord({
       ...state,
       'phase': 'drawing',
-      'drawer': players[round % players.length],
+      'drawer': drawer,
+      'drawCounts': {...counts, drawer: (counts[drawer] as int? ?? 0) + 1},
       'strokes': <Object?>[],
       'guesses': <Object?>[],
       'result': null,
+      'winner': null,
+      'points': 0,
     }, random);
   }
 
@@ -302,16 +409,35 @@ class SketchGame extends GameRules {
 
   Map<String, Object?> _endTurn(
     Map<String, Object?> state, {
-    required bool correct,
+    required String result,
+    String? winner,
+    int points = 0,
   }) {
+    final drawer = state['drawer'] as String?;
+    final scores = _map(state['scores']);
+    final gotIt = winner != null;
+    if (gotIt) {
+      scores[winner] = (scores[winner] as int? ?? 0) + points;
+      if (drawer != null && scores.containsKey(drawer)) {
+        scores[drawer] = (scores[drawer] as int? ?? 0) + drawerPoints;
+      }
+    }
     return {
       ...state,
       'phase': 'reveal',
-      'result': correct ? 'correct' : 'timeout',
-      'score': (state['score'] as int) + (correct ? 1 : 0),
+      'result': result,
+      'winner': winner,
+      'points': gotIt ? points : 0,
+      'drawerPoints': gotIt ? drawerPoints : 0,
+      'scores': scores,
       'history': [
         ..._list(state['history']),
-        {'word': state['word'], 'drawer': state['drawer'], 'correct': correct},
+        {
+          'word': state['word'],
+          'drawer': drawer,
+          'winner': winner,
+          'points': gotIt ? points : 0,
+        },
       ],
     };
   }
@@ -321,4 +447,7 @@ class SketchGame extends GameRules {
 
   static List<Object?> _list(Object? value) =>
       value is List ? List<Object?>.of(value) : <Object?>[];
+
+  static Map<String, Object?> _map(Object? value) =>
+      value is Map ? Map<String, Object?>.from(value) : <String, Object?>{};
 }

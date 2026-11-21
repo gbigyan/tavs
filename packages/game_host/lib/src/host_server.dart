@@ -13,7 +13,7 @@ import 'room.dart';
 class HostServer {
   HostServer({
     this.port = 8080,
-    this.roomCapacity = 4,
+    this.roomCapacity = 8,
     this.emptyRoomTtl = const Duration(minutes: 5),
     this.webRoot,
     this.maxRooms = 500,
@@ -284,12 +284,22 @@ class HostServer {
       return conn.send(const ErrorMessage('Join a room first'));
     }
     final before = room.state;
+    final streamed = room.game.isStreamed(action);
+    // Stamp the time left on the game's timer, replacing any client value.
+    final endsAt = room.timerEndsAt;
+    if (!streamed && (endsAt != null || action.containsKey(timerLeftKey))) {
+      action = {...action}..remove(timerLeftKey);
+      if (endsAt != null) {
+        action[timerLeftKey] =
+            max(0, endsAt.difference(DateTime.now()).inMilliseconds);
+      }
+    }
     try {
       room.state = room.game.apply(room.state, seat.id, action, _rng);
     } on IllegalAction catch (e) {
       return conn.send(ErrorMessage(e.reason));
     }
-    if (room.game.isStreamed(action)) {
+    if (streamed) {
       // Everyone else gets just this action, not the whole state again.
       if (!identical(before, room.state)) room.relay(seat.id, action);
       return;

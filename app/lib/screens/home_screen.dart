@@ -18,8 +18,8 @@ const _gameChoices = [
   (
     id: 'sketch',
     icon: Icons.brush,
-    pitch:
-        'One of you draws a secret word, the other guesses before time runs out.'
+    pitch: '2 to 8 players. Take turns drawing a secret word while everyone '
+        'else races to guess it.'
   ),
   (
     id: 'who_is_it',
@@ -296,7 +296,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 8),
                   Text(
                     _invited
-                        ? 'Your partner invited you to play${_invitedGame()}.'
+                        ? 'You\'re invited to play${_invitedGame()}.'
                         : 'Little games for two, wherever you both are.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyLarge
