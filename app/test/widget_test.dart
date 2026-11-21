@@ -3,7 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tavs/main.dart';
 
 void main() {
-  testWidgets('home screen shows the game picker once there is no game to '
+  testWidgets(
+      'home screen shows the game picker once there is no game to '
       'rejoin', (tester) async {
     SharedPreferences.setMockInitialValues({}); // No saved seat.
     await tester.pumpWidget(const TavsApp());

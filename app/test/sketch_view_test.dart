@@ -5,17 +5,18 @@ import 'package:tavs/games/sketch_view.dart';
 import 'package:tavs/net/game_client.dart';
 
 /// A client already in a three-player room, with [state] as its view.
-GameClient _client(Map<String, Object?> state) => GameClient(Uri.parse('ws://x'))
-  ..playerId = 'p1'
-  ..code = 'ABCD'
-  ..gameId = 'sketch'
-  ..status = ConnectionStatus.inRoom
-  ..players = const [
-    PlayerInfo(id: 'p1', name: 'Ana', connected: true),
-    PlayerInfo(id: 'p2', name: 'Cal', connected: true),
-    PlayerInfo(id: 'p3', name: 'Ben', connected: true),
-  ]
-  ..state = state;
+GameClient _client(Map<String, Object?> state) =>
+    GameClient(Uri.parse('ws://x'))
+      ..playerId = 'p1'
+      ..code = 'ABCD'
+      ..gameId = 'sketch'
+      ..status = ConnectionStatus.inRoom
+      ..players = const [
+        PlayerInfo(id: 'p1', name: 'Ana', connected: true),
+        PlayerInfo(id: 'p2', name: 'Cal', connected: true),
+        PlayerInfo(id: 'p3', name: 'Ben', connected: true),
+      ]
+      ..state = state;
 
 Future<void> _pumpAtPhoneSize(WidgetTester tester, GameClient client) async {
   tester.view.physicalSize = const Size(375, 812);
@@ -77,5 +78,47 @@ void main() {
     expect(find.text('You +7'), findsOneWidget);
     // Tied on 20: both rows show the crown for first place.
     expect(find.text('👑'), findsNWidgets(2));
+  });
+
+  group('mid-game joiners', () {
+    Map<String, Object?> drawing() => {
+          'phase': 'drawing',
+          'players': ['p1', 'p2', 'p3'],
+          'turnsEach': 3,
+          'round': 2,
+          'drawer': 'p2',
+          'drawCounts': {'p1': 1, 'p2': 1},
+          'scores': {'p1': 10, 'p2': 3, 'p3': 0},
+          'strokes': <Object?>[],
+          'guesses': <Object?>[],
+          'lateJoiners': ['p3'],
+        };
+
+    testWidgets('the host is offered a restart', (tester) async {
+      final client = _client(drawing());
+      await _pumpAtPhoneSize(tester, client);
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('Ben joined mid-game'), findsOneWidget);
+      expect(find.text('Restart'), findsOneWidget);
+      expect(find.text('Keep playing'), findsOneWidget);
+    });
+
+    testWidgets('other players are not', (tester) async {
+      final client = _client(drawing())..playerId = 'p3';
+      await _pumpAtPhoneSize(tester, client);
+      expect(find.textContaining('joined mid-game'), findsNothing);
+    });
+
+    testWidgets('the host can open "Remove" on a player', (tester) async {
+      final client = _client(drawing());
+      await _pumpAtPhoneSize(tester, client);
+      // Cal's chip in the score strip (p2, the drawer, shows a brush).
+      await tester.tap(find.byTooltip('Cal: options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove Cal'), findsOneWidget);
+      await tester.tap(find.text('Remove Cal'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove Cal?'), findsOneWidget);
+    });
   });
 }

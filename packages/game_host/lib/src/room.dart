@@ -54,6 +54,23 @@ class Room {
 
   bool get hasNoConnectedPlayers => seats.values.every((s) => !s.connected);
 
+  /// Names (lowercase) and tokens of players the host removed; they may
+  /// not come back.
+  final Set<String> kickedNames = {};
+  final Set<String> kickedTokens = {};
+
+  /// The host is whoever has been in the room longest: the creator, or the
+  /// next oldest once the creator leaves.
+  String? get hostId => seats.isEmpty ? null : seats.keys.first;
+
+  Seat? seatForName(String name) {
+    final wanted = name.trim().toLowerCase();
+    for (final seat in seats.values) {
+      if (seat.name.trim().toLowerCase() == wanted) return seat;
+    }
+    return null;
+  }
+
   Seat? seatForToken(String token) {
     for (final seat in seats.values) {
       if (seat.token == token) return seat;

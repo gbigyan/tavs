@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../net/game_client.dart';
 import '../net/server_url.dart';
 import '../widgets/player_avatar.dart';
+import 'kick.dart';
 
 /// The waiting room for games with more than two players: room code,
 /// invite link, everyone who has joined, optional game settings, and a
@@ -111,11 +112,17 @@ class GroupLobby extends StatelessWidget {
                     size: 24,
                     dimmed: !p.connected,
                   ),
-                  label: Text(p.id == client.playerId
-                      ? '${p.name} (you)'
-                      : p.connected
-                          ? p.name
-                          : '${p.name} (reconnecting…)'),
+                  label: Text([
+                    p.name,
+                    if (p.id == players.first.id) '(host)',
+                    if (p.id == client.playerId) '(you)',
+                    if (!p.connected) '(reconnecting…)',
+                  ].join(' ')),
+                  // The host can remove anyone else.
+                  onDeleted: client.isHost && p.id != client.playerId
+                      ? () => confirmKick(context, client, p)
+                      : null,
+                  deleteButtonTooltipMessage: 'Remove ${p.name}',
                 ),
               ),
             if (players.length < maxPlayers)

@@ -274,6 +274,84 @@ void main() {
     await second.close();
   });
 
+  group('rejoining by name', () {
+    test('a dropped player gets their seat back by name', () async {
+      final ana = await connect();
+      ana.send(const CreateRoom(name: 'Ana', gameId: 'counter'));
+      final code = (await ana.next<Welcome>()).code;
+      var ben = await connect();
+      ben.send(JoinRoom(code: code, name: 'Ben'));
+      final first = await ben.next<Welcome>();
+      await ben.close();
+      await ana.next<RoomUpdate>(
+          (u) => u.players.any((p) => p.name == 'Ben' && !p.connected));
+
+      // New device, no token, same name (different case and spacing).
+      ben = await connect();
+      ben.send(JoinRoom(code: code, name: ' ben '));
+      final again = await ben.next<Welcome>();
+      expect(again.playerId, first.playerId);
+      expect(again.token, first.token);
+      final u = await ana
+          .next<RoomUpdate>((u) => u.players.every((p) => p.connected));
+      expect(u.players.map((p) => p.name), ['Ana', 'Ben']);
+      await ana.close();
+      await ben.close();
+    });
+
+    test('a name that is still connected is refused', () async {
+      final ana = await connect();
+      ana.send(const CreateRoom(name: 'Ana', gameId: 'counter'));
+      final code = (await ana.next<Welcome>()).code;
+      final imposter = await connect();
+      imposter.send(JoinRoom(code: code, name: 'ANA'));
+      final error = await imposter.next<ErrorMessage>();
+      expect(error.reason, contains('already playing'));
+      await ana.close();
+      await imposter.close();
+    });
+  });
+
+  group('kicking', () {
+    Future<(_Client, _Client, String)> twoPlayers() async {
+      final ana = await connect();
+      ana.send(const CreateRoom(name: 'Ana', gameId: 'counter'));
+      final code = (await ana.next<Welcome>()).code;
+      final ben = await connect();
+      ben.send(JoinRoom(code: code, name: 'Ben'));
+      await ben.next<Welcome>();
+      await ana.next<RoomUpdate>((u) => u.players.length == 2);
+      return (ana, ben, code);
+    }
+
+    test('only the host can remove someone', () async {
+      final (ana, ben, _) = await twoPlayers();
+      ben.send(const KickPlayer('p1'));
+      expect(
+          (await ben.next<ErrorMessage>()).reason, contains('Only the host'));
+      await ana.close();
+      await ben.close();
+    });
+
+    test('a removed player is closed out and cannot come back', () async {
+      final (ana, ben, code) = await twoPlayers();
+      final ticket = (await ben.next<RoomUpdate>());
+      expect(ticket.players, hasLength(2));
+      ana.send(const KickPlayer('p2'));
+      final u = await ana.next<RoomUpdate>((u) => u.players.length == 1);
+      expect(u.players.single.name, 'Ana');
+      await ben.messages.rest.drain<void>();
+      expect(ben.socket.closeCode, kickedCloseCode);
+
+      // Not by name...
+      final back = await connect();
+      back.send(JoinRoom(code: code, name: 'Ben'));
+      expect((await back.next<ErrorMessage>()).reason, contains('removed'));
+      await ana.close();
+      await back.close();
+    });
+  });
+
   test('the host stamps the time left on actions, overruling clients',
       () async {
     final probe = HostServer(port: 0, catalog: {'probe': const _ProbeGame()});

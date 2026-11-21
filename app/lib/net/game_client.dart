@@ -66,6 +66,16 @@ class GameClient extends ChangeNotifier {
     _channel?.sink.add(SendAction(action).encode());
   }
 
+  /// Removes [playerId] from the room. Only works for the room's host.
+  void kick(String playerId) {
+    if (!inRoom) return;
+    _channel?.sink.add(KickPlayer(playerId).encode());
+  }
+
+  /// The room's host: whoever has been in it longest. The host can remove
+  /// players and decide on restarts.
+  bool get isHost => players.isNotEmpty && players.first.id == playerId;
+
   Future<void> leave() async {
     _leaving = true;
     if (inRoom) _channel?.sink.add(const LeaveRoom().encode());
@@ -151,6 +161,13 @@ class GameClient extends ChangeNotifier {
     _subscription = null;
     _channel = null;
     if (_leaving || status == ConnectionStatus.closed) return;
+
+    if (closeCode == kickedCloseCode) {
+      error = 'The host removed you from this game.';
+      status = ConnectionStatus.closed;
+      notifyListeners();
+      return;
+    }
 
     if (closeCode == seatTakenCloseCode) {
       // Another tab or device took this seat. Reconnecting would take it

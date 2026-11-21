@@ -214,6 +214,8 @@ class HostServer {
         _act(conn, action);
       case LeaveRoom():
         _leave(conn);
+      case KickPlayer(:final playerId):
+        _kick(conn, playerId);
     }
   }
 
@@ -260,6 +262,10 @@ class HostServer {
       return conn.send(const ErrorMessage('Room not found'));
     }
 
+    if (token != null && room.kickedTokens.contains(token)) {
+      return conn.send(const ErrorMessage('You were removed from this room'));
+    }
+
     // Reconnect: reclaim the existing seat.
     final existing = token == null ? null : room.seatForToken(token);
     if (existing != null) {
@@ -269,9 +275,25 @@ class HostServer {
       return _seatConnection(conn, room, existing);
     }
 
-    if (room.isFull) return conn.send(const ErrorMessage('Room is full'));
     final cleanName = _cleanName(name);
     if (cleanName == null) return conn.send(const ErrorMessage('Enter a name'));
+    if (room.kickedNames.contains(cleanName.toLowerCase())) {
+      return conn.send(const ErrorMessage('You were removed from this room'));
+    }
+
+    // Same name as a player who lost connection: that is them coming back
+    // without their token (a new device, or cleared storage).
+    final sameName = room.seatForName(cleanName);
+    if (sameName != null) {
+      if (sameName.connected) {
+        return conn.send(ErrorMessage(
+            'Someone called ${sameName.name} is already playing. '
+            'Pick another name.'));
+      }
+      return _seatConnection(conn, room, sameName);
+    }
+
+    if (room.isFull) return conn.send(const ErrorMessage('Room is full'));
     final seat = _addSeat(room, cleanName);
     room.state = room.game.playerJoined(room.state, seat.id);
     _seatConnection(conn, room, seat);
@@ -322,6 +344,27 @@ class HostServer {
     }
     _broadcast(room);
     _expireIfEmpty(room);
+  }
+
+  void _kick(_Connection conn, String targetId) {
+    final room = conn.room;
+    final seat = conn.seat;
+    if (room == null || seat == null) return;
+    if (room.hostId != seat.id) {
+      return conn.send(const ErrorMessage('Only the host can remove players'));
+    }
+    final target = room.seats[targetId];
+    if (target == null || target.id == seat.id) return;
+
+    room.seats.remove(target.id);
+    room.kickedNames.add(target.name.trim().toLowerCase());
+    room.kickedTokens.add(target.token);
+    // Detach first, so the closing socket is not treated as a drop.
+    final socket = target.socket;
+    target.socket = null;
+    socket?.close(kickedCloseCode, 'Removed by the host');
+    room.state = room.game.playerLeft(room.state, target.id);
+    _broadcast(room);
   }
 
   void _onDisconnect(_Connection conn) {

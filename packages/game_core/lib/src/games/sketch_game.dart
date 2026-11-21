@@ -25,10 +25,14 @@ import 'sketch_words.dart';
 ///   Streamed: relayed to the others instead of a full update.
 /// - `{type: undo}`, `{type: clear}`.
 /// - `{type: skip}` swaps the word, only while the canvas is empty.
-/// - `{type: guess, text}` from a guesser.
+/// - `{type: guess, text}` from a guesser. Typing the word itself ends the
+///   turn at once and scores the guesser, as if the drawer had picked them.
 /// - `{type: correct, by}` ends the turn: [by] guessed it first.
 /// - `{type: timeout, round}` from the host when time runs out.
 /// - `{type: next, round}` from `reveal`. Anyone, or the host after a pause.
+/// - `{type: restart}` from the room's host (the longest-seated player):
+///   start over mid-game, so players who joined late start even.
+/// - `{type: keepPlaying}` from the host: dismiss the restart offer.
 class SketchGame extends GameRules {
   const SketchGame({
     this.turnTime = const Duration(seconds: 90),
@@ -113,10 +117,36 @@ class SketchGame extends GameRules {
         ...state,
         'turnsEach': turnsEach,
         'round': 0,
+        'lateJoiners': <Object?>[],
         'scores': <String, Object?>{for (final p in players) p: 0},
         'drawCounts': <String, Object?>{},
         'history': <Object?>[],
         'drawer': null,
+      }, random);
+    }
+
+    if (type == 'restart' || type == 'keepPlaying') {
+      final players = _players(state);
+      if (players.isEmpty || players.first != playerId) {
+        throw const IllegalAction('Only the host can do that');
+      }
+      if (type == 'keepPlaying') {
+        return {...state, 'lateJoiners': <Object?>[]};
+      }
+      if (phase != 'drawing' && phase != 'reveal') return state;
+      if (players.length < 2) {
+        throw const IllegalAction('Waiting for at least one more player');
+      }
+      // A new round number, so the old turn's timer and any late "next"
+      // taps cannot touch the new game.
+      return _startTurn({
+        ...state,
+        'round': (state['round'] as int? ?? 0) + 1,
+        'scores': <String, Object?>{for (final p in players) p: 0},
+        'drawCounts': <String, Object?>{},
+        'history': <Object?>[],
+        'drawer': null,
+        'lateJoiners': <Object?>[],
       }, random);
     }
 
@@ -147,6 +177,17 @@ class SketchGame extends GameRules {
       if (isDrawer) throw const IllegalAction('You are drawing this turn');
       var text = (action['text'] as String? ?? '').trim();
       if (text.isEmpty) return state;
+      if (matchesWord(text, state['word'] as String? ?? '')) {
+        // Never shown to the others: it would give the word away.
+        final left = action[timerLeftKey];
+        return _endTurn(
+          state,
+          result: 'correct',
+          winner: playerId,
+          points:
+              guessPoints(left is int ? Duration(milliseconds: left) : null),
+        );
+      }
       if (text.length > maxGuessLength) {
         text = text.substring(0, maxGuessLength);
       }
@@ -194,6 +235,25 @@ class SketchGame extends GameRules {
       default:
         throw IllegalAction('Unknown action: $type');
     }
+  }
+
+  /// Whether a typed [guess] is [word], forgiving capitals, spaces,
+  /// hyphens and punctuation, a leading "a", "an" or "the", and a plural.
+  static bool matchesWord(String guess, String word) {
+    String norm(String s) {
+      var t = s.toLowerCase().trim();
+      t = t.replaceFirst(RegExp(r'^(a|an|the)\s+'), '');
+      return t.replaceAll(RegExp(r'[^a-z0-9]'), '');
+    }
+
+    final g = norm(guess);
+    final w = norm(word);
+    if (g.isEmpty || w.isEmpty) return false;
+    return g == w ||
+        g == '${w}s' ||
+        g == '${w}es' ||
+        w == '${g}s' ||
+        w == '${g}es';
   }
 
   /// Points for a correct guess made with [left] on the clock (null when
@@ -253,11 +313,14 @@ class SketchGame extends GameRules {
   ) {
     final players = _players(state);
     if (players.contains(playerId)) return state;
-    // A newcomer joins the rotation with no turns drawn yet.
+    // A newcomer joins the rotation with no turns drawn yet. Mid-game, the
+    // host is offered a restart so everyone starts even.
+    final midGame = state['phase'] == 'drawing' || state['phase'] == 'reveal';
     return {
       ...state,
       'players': [...players, playerId],
       'scores': {..._map(state['scores']), playerId: 0},
+      if (midGame) 'lateJoiners': [..._list(state['lateJoiners']), playerId],
     };
   }
 
@@ -267,7 +330,14 @@ class SketchGame extends GameRules {
       for (final p in _players(state))
         if (p != playerId) p,
     ];
-    final next = {...state, 'players': players};
+    final next = {
+      ...state,
+      'players': players,
+      'lateJoiners': [
+        for (final p in _list(state['lateJoiners']))
+          if (p != playerId) p,
+      ],
+    };
     if (players.length < 2) {
       return {
         ...next,

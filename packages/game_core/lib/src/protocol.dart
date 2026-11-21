@@ -4,13 +4,17 @@ import 'player.dart';
 
 /// Messages are JSON text frames over a WebSocket at `/ws`.
 ///
-/// Client -> host: create, join, action, leave.
+/// Client -> host: create, join, action, leave, kick.
 /// Host -> client: welcome, room, relay, error.
 
 /// WebSocket close code the host uses when the same seat connects again
 /// from another tab or device. The old connection must not reconnect, or
 /// the two would keep taking the seat from each other.
 const seatTakenCloseCode = 4001;
+
+/// WebSocket close code for a player the host removed from the room. The
+/// client must not reconnect.
+const kickedCloseCode = 4002;
 
 Map<String, Object?> _asMap(Object? value) =>
     Map<String, Object?>.from(value as Map);
@@ -40,6 +44,7 @@ sealed class ClientMessage {
         ),
       'action' => SendAction(_asMap(json['action'])),
       'leave' => const LeaveRoom(),
+      'kick' => KickPlayer(json['playerId'] as String),
       _ => throw FormatException('Unknown client message: ${json['type']}'),
     };
   }
@@ -82,6 +87,16 @@ class SendAction extends ClientMessage {
 
   @override
   Map<String, Object?> toJson() => {'type': 'action', 'action': action};
+}
+
+/// Remove another player from the room. Only the host (the player who has
+/// been in the room longest) may do this.
+class KickPlayer extends ClientMessage {
+  const KickPlayer(this.playerId);
+  final String playerId;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'kick', 'playerId': playerId};
 }
 
 /// Give up the seat for good.

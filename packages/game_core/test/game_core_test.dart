@@ -271,9 +271,10 @@ void main() {
 
     test('the drawer picks who got it; faster guesses score more', () {
       var s = started(['p1', 'p2', 'p3']);
-      s = act(s, 'p3', {'type': 'guess', 'text': ' cat '});
+      // Not one of the test words, so it cannot win the turn by itself.
+      s = act(s, 'p3', {'type': 'guess', 'text': ' a cow? '});
       expect(s['guesses'], [
-        {'by': 'p3', 'text': 'cat'},
+        {'by': 'p3', 'text': 'a cow?'},
       ]);
       expect(
         () => act(s, 'p1', {'type': 'correct', 'by': 'p1'}),
@@ -446,8 +447,79 @@ void main() {
       expect(scores(s), {'p1': 0, 'p2': 0});
     });
 
+    test('typed answers are matched forgivingly', () {
+      bool m(String g, String w) => SketchGame.matchesWord(g, w);
+      expect(m('teddy bear', 'Teddy bear'), isTrue);
+      expect(m('  TeddyBear! ', 'Teddy bear'), isTrue);
+      expect(m('a teddy-bear', 'Teddy bear'), isTrue);
+      expect(m('the cats', 'Cat'), isTrue);
+      expect(m('boxes', 'Box'), isTrue);
+      expect(m('ice cream', 'Ice cream'), isTrue);
+      expect(m('teddy', 'Teddy bear'), isFalse);
+      expect(m('cat', 'Catapult'), isFalse);
+      expect(m('', 'Cat'), isFalse);
+    });
+
+    test('typing the word ends the turn and scores the typist', () {
+      var s = started(['p1', 'p2', 'p3']);
+      final word = s['word'] as String;
+      s = act(s, 'p2', {'type': 'guess', 'text': 'nope'});
+      s = act(s, 'p3', {
+        'type': 'guess',
+        'text': ' ${word.toUpperCase()} ',
+        timerLeftKey: 60000, // 30 seconds in.
+      });
+      expect(s['phase'], 'reveal');
+      expect(s['winner'], 'p3');
+      expect(s['points'], game.guessPoints(const Duration(seconds: 60)));
+      expect(scores(s), {'p1': 3, 'p2': 0, 'p3': s['points']});
+      // The winning guess is not shown; the wrong one still is.
+      expect(s['guesses'], [
+        {'by': 'p2', 'text': 'nope'},
+      ]);
+    });
+
+    test('a mid-game joiner prompts the host, who can restart', () {
+      var s = started(['p1', 'p2']);
+      s = act(s, 'p1', {'type': 'correct', 'by': 'p2'});
+      s = game.playerJoined(s, 'p3');
+      expect(s['lateJoiners'], ['p3']);
+      // Only the host (the longest-seated player) decides.
+      expect(
+        () => act(s, 'p2', {'type': 'restart'}),
+        throwsA(isA<IllegalAction>()),
+      );
+      final kept = act(s, 'p1', {'type': 'keepPlaying'});
+      expect(kept['lateJoiners'], isEmpty);
+      expect(kept['phase'], 'reveal');
+
+      final round = s['round'] as int;
+      s = act(s, 'p1', {'type': 'restart'});
+      expect(s['phase'], 'drawing');
+      expect(s['drawer'], 'p1');
+      expect(s['lateJoiners'], isEmpty);
+      expect(scores(s), {'p1': 0, 'p2': 0, 'p3': 0});
+      expect(SketchGame.turnProgress(s), (1, 3));
+      // A new round number, so the old timer cannot end the new turn.
+      expect(s['round'], round + 1);
+      expect(
+          act(s, hostPlayerId, {'type': 'timeout', 'round': round}), same(s));
+    });
+
+    test('joining in the lobby is not a late join', () {
+      final s = game.playerJoined(lobby(['p1', 'p2']), 'p3');
+      expect(s['lateJoiners'], isNull);
+    });
+
     test('the real word list has no duplicates', () {
-      expect(sketchWords.length, greaterThanOrEqualTo(150));
+      expect(sketchWords.length, greaterThanOrEqualTo(2000));
+      // Typed answers ignore spaces and punctuation, so duplicates must too.
+      expect(
+        sketchWords
+            .map((w) => w.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), ''))
+            .toSet(),
+        hasLength(sketchWords.length),
+      );
       expect(
         sketchWords.map((w) => w.toLowerCase()).toSet(),
         hasLength(sketchWords.length),

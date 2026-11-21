@@ -8,6 +8,7 @@ import '../net/game_client.dart';
 import '../widgets/confetti.dart';
 import '../widgets/player_avatar.dart';
 import 'group_lobby.dart';
+import 'kick.dart';
 
 /// Sketch It for 2–8 players: lobby → drawing → reveal → … → podium.
 ///
@@ -22,6 +23,24 @@ class SketchView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final game = _Sketch(client);
+    final late =
+        client.isHost && (game.phase == 'drawing' || game.phase == 'reveal')
+            ? game.lateJoiners
+            : const <String>[];
+    final page = _page(game);
+    if (late.isEmpty) return page;
+    return Column(
+      children: [
+        _LateJoinBanner(
+          game: game,
+          names: [for (final id in late) game.nameOf(id, you: false)],
+        ),
+        Expanded(child: page),
+      ],
+    );
+  }
+
+  Widget _page(_Sketch game) {
     final key = ValueKey('${game.phase}-${game.round}-${game.isDrawer}');
 
     // Drawing pages fill the screen and must not scroll, or the pen would
@@ -139,6 +158,12 @@ class _Sketch {
     }
     return '?';
   }
+
+  /// Players who joined mid-game, until the host restarts or carries on.
+  List<String> get lateJoiners => [
+        for (final id in (state['lateJoiners'] as List? ?? const []))
+          if (playerIds.contains(id)) id as String,
+      ];
 
   /// Who draws after this turn, or null when the game is over.
   String? get nextDrawer => SketchGame.nextDrawer(state);
@@ -637,7 +662,8 @@ class _GuesserPageState extends State<_GuesserPage> {
         ),
         const SizedBox(height: 4),
         Text(
-          '$drawer picks who got it first. Faster guesses score more.',
+          'Type the word to score at once, or say it and $drawer marks '
+          'you. Faster guesses score more.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodySmall
               ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -726,37 +752,41 @@ class _TurnHeader extends StatelessWidget {
               for (final p in game.players)
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(3, 3, 10, 3),
-                    decoration: BoxDecoration(
-                      color: p.id == game.drawer
-                          ? playerColor(p.id).withValues(alpha: 0.18)
-                          : theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(20),
-                      border: p.id == game.drawer
-                          ? Border.all(color: playerColor(p.id), width: 1.5)
-                          : null,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        PlayerAvatar(
-                          id: p.id,
-                          name: p.name,
-                          size: 26,
-                          dimmed: !p.connected,
-                        ),
-                        const SizedBox(width: 6),
-                        if (p.id == game.drawer) ...[
-                          const Icon(Icons.brush, size: 14),
-                          const SizedBox(width: 3),
+                  child: _HostMenu(
+                    game: game,
+                    player: p,
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(3, 3, 10, 3),
+                      decoration: BoxDecoration(
+                        color: p.id == game.drawer
+                            ? playerColor(p.id).withValues(alpha: 0.18)
+                            : theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(20),
+                        border: p.id == game.drawer
+                            ? Border.all(color: playerColor(p.id), width: 1.5)
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          PlayerAvatar(
+                            id: p.id,
+                            name: p.name,
+                            size: 26,
+                            dimmed: !p.connected,
+                          ),
+                          const SizedBox(width: 6),
+                          if (p.id == game.drawer) ...[
+                            const Icon(Icons.brush, size: 14),
+                            const SizedBox(width: 3),
+                          ],
+                          Text(
+                            '${scores[p.id] ?? 0}',
+                            style: theme.textTheme.labelLarge
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
                         ],
-                        Text(
-                          '${scores[p.id] ?? 0}',
-                          style: theme.textTheme.labelLarge
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -773,6 +803,103 @@ class _TurnHeader extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// For the host, a menu on another player's chip with "Remove". Everyone
+/// else just sees the chip.
+class _HostMenu extends StatelessWidget {
+  const _HostMenu({
+    required this.game,
+    required this.player,
+    required this.child,
+  });
+
+  final _Sketch game;
+  final PlayerInfo player;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final client = game.client;
+    if (!client.isHost || player.id == client.playerId) return child;
+    // The dialog opens from this widget's context, which outlives the menu.
+    return PopupMenuButton<String>(
+      tooltip: '${player.name}: options',
+      position: PopupMenuPosition.under,
+      onSelected: (_) => confirmKick(context, client, player),
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: 'remove',
+          child: ListTile(
+            leading: const Icon(Icons.person_remove_outlined),
+            title: Text('Remove ${player.name}'),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+          ),
+        ),
+      ],
+      child: child,
+    );
+  }
+}
+
+/// Shown to the host when someone joins mid-game: restart so everyone
+/// starts even, or carry on (the newcomer still gets their turns).
+class _LateJoinBanner extends StatelessWidget {
+  const _LateJoinBanner({required this.game, required this.names});
+
+  final _Sketch game;
+  final List<String> names;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final who = names.length == 1
+        ? '${names.single} joined'
+        : '${names.sublist(0, names.length - 1).join(', ')} and '
+            '${names.last} joined';
+    return Material(
+      color: theme.colorScheme.secondaryContainer,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.person_add_alt_1,
+                      color: theme.colorScheme.onSecondaryContainer),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                        '$who mid-game. Restart so everyone starts even?',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSecondaryContainer)),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => game.send({'type': 'keepPlaying'}),
+                    child: const Text('Keep playing'),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton(
+                    onPressed: () => game.send({'type': 'restart'}),
+                    child: const Text('Restart'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
