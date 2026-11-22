@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 /// Overrides the WebSocket URL at build time, e.g.
 /// `flutter run -d chrome --dart-define=TAVS_SERVER=wss://tavs.app/ws`.
@@ -38,3 +42,22 @@ String inviteLink(String code, {String? gameId}) => Uri.base.replace(
       path: '/',
       queryParameters: {'room': code, if (gameId != null) 'game': gameId},
     ).toString();
+
+/// Asks the game server whether room [code] still exists, and which game
+/// it plays. Null when the server cannot be asked (offline, too many wrong
+/// codes): callers should then just try to join as usual.
+Future<({bool exists, String? gameId})?> lookupRoom(String code) async {
+  final ws = webServerUrl();
+  final url = ws.replace(
+    scheme: ws.scheme == 'wss' ? 'https' : 'http',
+    path: '/api/rooms/${Uri.encodeComponent(code)}',
+  );
+  try {
+    final response = await http.get(url).timeout(const Duration(seconds: 5));
+    if (response.statusCode != 200) return null;
+    final json = jsonDecode(response.body) as Map;
+    return (exists: json['exists'] == true, gameId: json['gameId'] as String?);
+  } catch (_) {
+    return null;
+  }
+}

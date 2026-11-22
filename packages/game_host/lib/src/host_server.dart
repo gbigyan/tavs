@@ -122,6 +122,9 @@ class HostServer {
       _Connection(socket, ip).listen(this);
       return;
     }
+    if (path.startsWith('/api/rooms/') && request.method == 'GET') {
+      return _roomInfo(request, path.substring('/api/rooms/'.length));
+    }
     if (path == '/health') {
       request.response
         ..headers.contentType = ContentType.json
@@ -136,6 +139,31 @@ class HostServer {
     }
     request.response.statusCode = HttpStatus.notFound;
     await request.response.close();
+  }
+
+  /// `GET /api/rooms/CODE`: whether a room exists and which game it plays,
+  /// so an old invite link can offer a new game instead of a dead join.
+  /// Misses count as failed joins, so codes cannot be guessed this way.
+  Future<void> _roomInfo(HttpRequest request, String code) async {
+    final response = request.response
+      ..headers.contentType = ContentType.json
+      ..headers.set('Access-Control-Allow-Origin', '*')
+      ..headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+    final ip = _clientIp(request);
+    if (_tooManyFailedJoins(ip)) {
+      response
+        ..statusCode = HttpStatus.tooManyRequests
+        ..write('{"error":"Too many wrong codes. Try again later."}');
+      return response.close();
+    }
+    final room = _rooms[code.trim().toUpperCase()];
+    if (room == null) {
+      _failedJoins.putIfAbsent(ip, () => []).add(DateTime.now());
+      response.write('{"exists":false}');
+    } else {
+      response.write('{"exists":true,"gameId":"${room.game.id}"}');
+    }
+    return response.close();
   }
 
   static const _contentTypes = {
@@ -286,9 +314,9 @@ class HostServer {
     final sameName = room.seatForName(cleanName);
     if (sameName != null) {
       if (sameName.connected) {
-        return conn.send(ErrorMessage(
-            'Someone called ${sameName.name} is already playing. '
-            'Pick another name.'));
+        return conn.send(
+            ErrorMessage('Someone called ${sameName.name} is already playing. '
+                'Pick another name.'));
       }
       return _seatConnection(conn, room, sameName);
     }

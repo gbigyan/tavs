@@ -542,7 +542,7 @@ class _Toolbar extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (var i = 0; i < sketchColors.length; i++)
+            for (var i = 0; i < SketchGame.eraserColor; i++)
               dot(
                 selected: color == i,
                 size: 22,
@@ -563,6 +563,10 @@ class _Toolbar extends StatelessWidget {
                 onTap: () => onWidth(i),
                 label: ['Thin', 'Medium', 'Thick'][i],
               ),
+            _EraserButton(
+              selected: color == SketchGame.eraserColor,
+              onTap: () => onColor(SketchGame.eraserColor),
+            ),
             IconButton(
               onPressed: onUndo,
               icon: const Icon(Icons.undo),
@@ -576,6 +580,63 @@ class _Toolbar extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// The eraser tool: a little two-tone eraser block, outlined when on.
+class _EraserButton extends StatelessWidget {
+  const _EraserButton({required this.selected, required this.onTap});
+
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: 'Eraser',
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: 'Eraser',
+        child: InkResponse(
+          onTap: onTap,
+          radius: 22,
+          child: Container(
+            width: 40,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(17),
+              border: Border.all(
+                color:
+                    selected ? theme.colorScheme.primary : Colors.transparent,
+                width: 2.5,
+              ),
+            ),
+            child: Transform.rotate(
+              angle: -0.6,
+              child: Container(
+                width: 24,
+                height: 12,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(3),
+                  border: Border.all(
+                      color: theme.colorScheme.onSurface, width: 1.2),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(child: Container(color: const Color(0xFFF48FB1))),
+                    Expanded(child: Container(color: Colors.white)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1696,6 +1757,8 @@ const sketchColors = [
   Color(0xFF43A047),
   Color(0xFFFB8C00),
   Color(0xFF8E24AA),
+  // The eraser (SketchGame.eraserColor): the canvas colour.
+  Colors.white,
 ];
 
 /// Pen widths in canvas units (the canvas is 1000 units across).

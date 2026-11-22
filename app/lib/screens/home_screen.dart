@@ -8,18 +8,19 @@ import '../net/saved_session.dart';
 import '../net/server_url.dart';
 import 'room_screen.dart';
 
-/// Games offered on the home screen, with a one-line pitch each.
+/// Games offered on the home screen, with a one-line pitch each. The first
+/// is selected to start with.
 const _gameChoices = [
-  (
-    id: 'in_sync',
-    icon: Icons.favorite,
-    pitch: 'Answer the same questions apart, and see how well you match.'
-  ),
   (
     id: 'sketch',
     icon: Icons.brush,
     pitch: '2 to 8 players. Take turns drawing a secret word while everyone '
         'else races to guess it.'
+  ),
+  (
+    id: 'in_sync',
+    icon: Icons.favorite,
+    pitch: 'Answer the same questions apart, and see how well you match.'
   ),
   (
     id: 'who_is_it',
@@ -50,8 +51,12 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _resuming = true;
   String _gameId = _gameChoices.first.id;
 
-  /// Opened from an invite link: lead with joining, not creating.
-  late final bool _invited = _code.text.isNotEmpty;
+  /// Opened from an invite link to a live room: lead with joining. Turns
+  /// off if the room has ended, or the player chooses to start a new game.
+  late bool _invited = _code.text.isNotEmpty;
+
+  /// The invited room's game, as the server reports it.
+  String? _invitedGameId;
 
   @override
   void initState() {
@@ -73,8 +78,31 @@ class _HomeScreenState extends State<HomeScreen> {
         resuming: true,
       );
     } finally {
+      if (mounted && _invited) await _checkInvite();
       if (mounted) setState(() => _resuming = false);
     }
+  }
+
+  /// An old invite link can point at a room that has ended. Ask the server
+  /// first, and if the room is gone, offer the game picker instead.
+  Future<void> _checkInvite() async {
+    final code = _code.text.trim().toUpperCase();
+    final info = await lookupRoom(code);
+    if (!mounted || info == null) return;
+    if (info.exists) {
+      setState(() => _invitedGameId = info.gameId);
+    } else {
+      _roomGone(code);
+    }
+  }
+
+  /// Switches from "join this room" to "pick a game".
+  void _roomGone(String code) {
+    setState(() {
+      _invited = false;
+      _code.clear();
+    });
+    _toast('Room $code has ended. Pick a game to start a new one.');
   }
 
   @override
@@ -156,6 +184,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (resuming) {
         await SavedSession.clear();
         _toast('That game has ended. Start a new one.');
+      } else if (_invited && client.error == 'Room not found') {
+        _roomGone(_code.text.trim().toUpperCase());
       } else {
         _toast(client.error ?? 'Could not join');
       }
@@ -183,9 +213,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (shareAddress != null) await LocalHost.stop();
   }
 
-  /// " Sketch It" when the invite link names a game we know.
+  /// " Sketch It" when we know the invited room's game.
   String _invitedGame() {
-    final name = games[inviteGameFromLink()]?.displayName;
+    final name = games[_invitedGameId ?? inviteGameFromLink()]?.displayName;
     return name == null ? '' : ' $name';
   }
 
@@ -206,7 +236,8 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               const CircularProgressIndicator(),
               const SizedBox(height: 16),
-              Text('Rejoining your game…', style: theme.textTheme.bodyLarge),
+              Text(_invited ? 'Checking your invite…' : 'Rejoining your game…',
+                  style: theme.textTheme.bodyLarge),
             ],
           ),
         ),
@@ -215,7 +246,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final createButton = _invited
         ? TextButton(
-            onPressed: _busy ? null : _create,
+            // Show the game picker rather than creating a room straight away.
+            onPressed: _busy ? null : () => setState(() => _invited = false),
             child: const Text('Start a new game instead'),
           )
         : FilledButton.icon(

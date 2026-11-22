@@ -274,6 +274,25 @@ void main() {
     await second.close();
   });
 
+  test('the room lookup says whether a code is live, and for which game',
+      () async {
+    final ana = await connect();
+    ana.send(const CreateRoom(name: 'Ana', gameId: 'counter'));
+    final code = (await ana.next<Welcome>()).code;
+    final http = HttpClient();
+    Future<String> get(String c) async {
+      final req =
+          await http.get('127.0.0.1', server.boundPort, '/api/rooms/$c');
+      final res = await req.close();
+      return res.transform(utf8.decoder).join();
+    }
+
+    expect(await get(code.toLowerCase()), '{"exists":true,"gameId":"counter"}');
+    expect(await get('ZZZZ'), '{"exists":false}');
+    http.close();
+    await ana.close();
+  });
+
   group('rejoining by name', () {
     test('a dropped player gets their seat back by name', () async {
       final ana = await connect();
@@ -431,7 +450,8 @@ void main() {
         expect(relay.from, 'p1');
         expect(relay.action, draw);
       }
-      g1.send(const SendAction({'type': 'guess', 'text': 'cat'}));
+      // Not one of the words, so it cannot end the turn as a typed answer.
+      g1.send(const SendAction({'type': 'guess', 'text': 'a cow?'}));
       final update = await drawer
           .next<RoomUpdate>((u) => (u.state['guesses'] as List).isNotEmpty);
       expect(update.state['strokes'], [
@@ -458,6 +478,18 @@ void main() {
       expect(reveal.state['points'], 10);
       expect((reveal.state['scores'] as Map)['p1'], 3);
       expect(reveal.timerMs, inInclusiveRange(1, 300));
+      await closeAll(players);
+    });
+
+    test('a new word restarts the clock everyone sees', () async {
+      final players = await group(2);
+      final [drawer, guesser] = players;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      drawer.send(const SendAction({'type': 'skip'}));
+      final u = await guesser.next<RoomUpdate>((u) => u.state['skips'] == 1);
+      // 400ms turn, 250ms gone before the swap: a fresh clock is back near
+      // the full 400ms, not at about 150ms.
+      expect(u.timerMs, greaterThan(300));
       await closeAll(players);
     });
 

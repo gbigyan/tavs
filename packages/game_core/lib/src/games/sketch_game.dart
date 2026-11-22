@@ -24,7 +24,8 @@ import 'sketch_words.dart';
 ///   the stroke count starts a new stroke; the last index extends it.
 ///   Streamed: relayed to the others instead of a full update.
 /// - `{type: undo}`, `{type: clear}`.
-/// - `{type: skip}` swaps the word, only while the canvas is empty.
+/// - `{type: skip}` swaps the word, only while the canvas is empty, and
+///   restarts the turn's clock.
 /// - `{type: guess, text}` from a guesser. Typing the word itself ends the
 ///   turn at once and scores the guesser, as if the drawer had picked them.
 /// - `{type: correct, by}` ends the turn: [by] guessed it first.
@@ -58,7 +59,10 @@ class SketchGame extends GameRules {
   static const drawerPoints = 3;
   static const fullPointsFor = Duration(seconds: 15);
 
-  static const colorCount = 6;
+  /// Pen colours, by index. The last one is the eraser: it paints in the
+  /// canvas colour, so erasing works with undo like any other stroke.
+  static const colorCount = 7;
+  static const eraserColor = colorCount - 1;
   static const widthCount = 3;
   static const canvasSize = 1000;
 
@@ -218,7 +222,12 @@ class SketchGame extends GameRules {
         if (_list(state['strokes']).isNotEmpty) {
           throw const IllegalAction('Clear the drawing to get a new word');
         }
-        return _withNewWord(state, random);
+        // A new word comes with a fresh clock: the turn timer's key
+        // changes, so the host restarts it.
+        return _withNewWord({
+          ...state,
+          'skips': (state['skips'] as int? ?? 0) + 1,
+        }, random);
       case 'correct':
         final by = action['by'];
         if (by is! String || by == playerId || !_players(state).contains(by)) {
@@ -293,7 +302,7 @@ class SketchGame extends GameRules {
     final round = state['round'];
     return switch (state['phase']) {
       'drawing' => GameTimer(
-          key: 'turn:$round',
+          key: 'turn:$round:${state['skips'] ?? 0}',
           after: turnTime,
           action: {'type': 'timeout', 'round': round},
         ),
@@ -457,6 +466,7 @@ class SketchGame extends GameRules {
       'result': null,
       'winner': null,
       'points': 0,
+      'skips': 0,
     }, random);
   }
 

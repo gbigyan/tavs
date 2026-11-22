@@ -447,6 +447,20 @@ void main() {
       expect(scores(s), {'p1': 0, 'p2': 0});
     });
 
+    test('a new word restarts the turn clock', () {
+      var s = started(['p1', 'p2']);
+      final before = game.timer(s)!.key;
+      s = act(s, 'p1', {'type': 'skip'});
+      final after = game.timer(s)!;
+      expect(after.key, isNot(before)); // The host re-arms on a new key.
+      expect(after.after, const Duration(seconds: 90));
+      expect(after.action, {'type': 'timeout', 'round': s['round']});
+      // The next turn starts its own count again.
+      s = act(s, hostPlayerId, {'type': 'timeout', 'round': 0});
+      s = act(s, hostPlayerId, {'type': 'next', 'round': 0});
+      expect(s['skips'], 0);
+    });
+
     test('typed answers are matched forgivingly', () {
       bool m(String g, String w) => SketchGame.matchesWord(g, w);
       expect(m('teddy bear', 'Teddy bear'), isTrue);
