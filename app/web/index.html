@@ -54,6 +54,45 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <!-- Shown instantly while the app downloads; the app paints over it. -->
+  <div id="splash" aria-label="Loading Tavs">
+    <div class="die">
+      <i style="left:27%;top:27%"></i><i style="left:50%;top:27%"></i>
+      <i style="left:73%;top:27%"></i><i style="left:50%;top:50%"></i>
+      <i style="left:50%;top:73%"></i>
+    </div>
+    <p>Tavs</p>
+  </div>
+  <style>
+    html, body { margin: 0; height: 100%; background: #120D24; }
+    #splash {
+      position: fixed; inset: 0; z-index: 0;
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 18px;
+      background: radial-gradient(circle at 50% 30%, #2a1a5e 0%, #120D24 60%);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    #splash .die {
+      position: relative; width: 84px; height: 84px; border-radius: 20px;
+      background: linear-gradient(#fff, #ede6ff);
+      box-shadow: 0 6px 0 #4c1d95;
+      transform: rotate(-9deg);
+      animation: tavs-pulse 1.2s ease-in-out infinite;
+    }
+    #splash .die i {
+      position: absolute; width: 14px; height: 14px; margin: -7px;
+      border-radius: 50%; background: #3b1d84;
+    }
+    #splash p {
+      margin: 0; font-size: 34px; font-weight: 800; letter-spacing: 1px;
+      background: linear-gradient(90deg, #7C3AED, #DB2777, #FF8A4C);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    @keyframes tavs-pulse {
+      0%, 100% { transform: rotate(-9deg) scale(1); }
+      50% { transform: rotate(-4deg) scale(1.06); }
+    }
+  </style>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

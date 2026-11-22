@@ -293,6 +293,21 @@ void main() {
     await ana.close();
   });
 
+  test('web pages are cross-origin isolated for the fast renderer', () async {
+    final dir = await Directory.systemTemp.createTemp('tavs_web');
+    File('${dir.path}/index.html').writeAsStringSync('<html></html>');
+    final web = HostServer(port: 0, webRoot: dir.path);
+    await web.start(address: InternetAddress.loopbackIPv4);
+    final http = HttpClient();
+    final res = await (await http.get('127.0.0.1', web.boundPort, '/')).close();
+    expect(res.headers.value('cross-origin-opener-policy'), 'same-origin');
+    expect(res.headers.value('cross-origin-embedder-policy'), 'credentialless');
+    await res.drain<void>();
+    http.close();
+    await web.stop();
+    await dir.delete(recursive: true);
+  });
+
   group('rejoining by name', () {
     test('a dropped player gets their seat back by name', () async {
       final ana = await connect();

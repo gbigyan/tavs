@@ -122,7 +122,10 @@ class _TimerRingState extends State<TimerRing>
   Widget build(BuildContext context) {
     final track =
         Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.1);
-    return CustomPaint(
+    // The ring repaints every frame; keep that from redrawing the child or
+    // anything around it.
+    return RepaintBoundary(
+        child: CustomPaint(
       foregroundPainter: _RingPainter(
         repaint: _frames,
         endsAt: widget.endsAt,
@@ -133,9 +136,9 @@ class _TimerRingState extends State<TimerRing>
       ),
       child: Padding(
         padding: EdgeInsets.all(widget.thickness + 3),
-        child: widget.child,
+        child: RepaintBoundary(child: widget.child),
       ),
-    );
+    ));
   }
 }
 
@@ -260,8 +263,10 @@ class _CountdownTextState extends State<CountdownText> {
         text,
       ],
     );
-    if (s > 10 || s == 0) return row;
-    return TweenAnimationBuilder<double>(
+    // Ticks four times a second: its own layer, so the page stays put.
+    if (s > 10 || s == 0) return RepaintBoundary(child: row);
+    return RepaintBoundary(
+        child: TweenAnimationBuilder<double>(
       key: ValueKey(s),
       tween: Tween(begin: 1, end: 0),
       duration: const Duration(milliseconds: 600),
@@ -271,7 +276,7 @@ class _CountdownTextState extends State<CountdownText> {
         child: Transform.scale(scale: 1 + 0.3 * v, child: child),
       ),
       child: row,
-    );
+    ));
   }
 }
 
@@ -772,10 +777,12 @@ class _NextButtonState extends State<NextButton> {
         ? null
         : max(0,
             (endsAt.difference(DateTime.now()).inMilliseconds / 1000).ceil());
-    return FilledButton.icon(
-      onPressed: widget.onPressed,
-      icon: const Icon(Icons.arrow_forward_rounded),
-      label: Text(left == null ? widget.label : '${widget.label}  ($left)'),
+    return RepaintBoundary(
+      child: FilledButton.icon(
+        onPressed: widget.onPressed,
+        icon: const Icon(Icons.arrow_forward_rounded),
+        label: Text(left == null ? widget.label : '${widget.label}  ($left)'),
+      ),
     );
   }
 }

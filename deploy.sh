@@ -8,5 +8,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-(cd app && flutter build web --release)
+# --wasm: the WebAssembly renderer, drawing on a background thread (the
+# server sends the cross-origin isolation headers that allows). Browsers
+# without WebAssembly GC get the JavaScript build, which is built alongside.
+(cd app && flutter build web --wasm --release)
 fly deploy --ha=false "$@"

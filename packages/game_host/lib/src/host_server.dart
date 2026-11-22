@@ -216,6 +216,12 @@ class HostServer {
     final since = request.headers.ifModifiedSince;
     // Flutter web file names are not content-hashed, so always revalidate.
     response.headers
+      // Cross-origin isolation, so Flutter's WebAssembly renderer can draw
+      // on a background thread and leave the main thread free for scrolling
+      // and taps. "credentialless" still lets the page load Google's emoji
+      // font and renderer files. Browsers without support ignore these.
+      ..set('Cross-Origin-Opener-Policy', 'same-origin')
+      ..set('Cross-Origin-Embedder-Policy', 'credentialless')
       ..set(HttpHeaders.cacheControlHeader, 'no-cache')
       ..set(HttpHeaders.lastModifiedHeader, HttpDate.format(modified));
     if (since != null &&

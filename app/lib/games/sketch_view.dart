@@ -1223,10 +1223,13 @@ class _NextButtonState extends State<_NextButton> {
         : next == game.me
             ? 'Next: your turn to draw'
             : 'Next: ${game.nameOf(next)} draws';
-    return FilledButton(
-      onPressed: () => game.send({'type': 'next', 'round': game.round}),
-      style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
-      child: Text(left == null ? label : '$label  ($left)'),
+    // Ticks four times a second: its own layer, so the page stays put.
+    return RepaintBoundary(
+      child: FilledButton(
+        onPressed: () => game.send({'type': 'next', 'round': game.round}),
+        style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+        child: Text(left == null ? label : '$label  ($left)'),
+      ),
     );
   }
 }

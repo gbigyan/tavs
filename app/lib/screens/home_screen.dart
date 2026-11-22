@@ -262,7 +262,10 @@ class _HomeScreenState extends State<HomeScreen> {
           SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
-              child: Center(
+              // Its own layer, so scrolling moves the page instead of
+              // redrawing every card on every frame.
+              child: RepaintBoundary(
+                  child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 620),
                   child: Column(
@@ -348,7 +351,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                 ),
-              ),
+              )),
             ),
           ),
         ],
@@ -412,10 +415,13 @@ class _DieLogo extends StatefulWidget {
 
 class _DieLogoState extends State<_DieLogo>
     with SingleTickerProviderStateMixin {
+  // One bounce when the page opens, then still. A never-ending animation
+  // makes the browser redraw the whole page every frame, which is what made
+  // the landing page sluggish on phones.
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2600),
-  )..repeat(reverse: true);
+    duration: const Duration(milliseconds: 1400),
+  )..forward();
 
   @override
   void dispose() {
@@ -475,34 +481,31 @@ class _DieLogoState extends State<_DieLogo>
         ],
       ),
     );
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, child) {
-        final t = Curves.easeInOut.transform(_c.value);
-        return Transform.translate(
-          offset: Offset(0, -6 + 12 * t),
-          child: Transform.rotate(angle: -0.18 + 0.12 * t, child: child),
-        );
-      },
-      child: die,
+    // Both boundaries matter: the die is drawn once and only moved, and
+    // moving it does not redraw the rest of the page.
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, child) {
+          // Drops in, bounces, and settles at a jaunty tilt.
+          final drop = Curves.bounceOut.transform(_c.value);
+          final spin = Curves.easeOutBack.transform(_c.value);
+          return Transform.translate(
+            offset: Offset(0, -40 * (1 - drop)),
+            child: Transform.rotate(angle: -0.9 + 0.75 * spin, child: child),
+          );
+        },
+        child: RepaintBoundary(child: die),
+      ),
     );
   }
 }
 
-/// Game doodles drifting slowly behind the page.
-class _Backdrop extends StatefulWidget {
+/// Game doodles scattered behind the page. Drawn once and never animated:
+/// a backdrop that moved every frame forced the whole page, cards and
+/// shadows included, to be redrawn 60 times a second.
+class _Backdrop extends StatelessWidget {
   const _Backdrop();
-
-  @override
-  State<_Backdrop> createState() => _BackdropState();
-}
-
-class _BackdropState extends State<_Backdrop>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 24),
-  )..repeat();
 
   static const _doodles = [
     '🎲',
@@ -516,76 +519,65 @@ class _BackdropState extends State<_Backdrop>
     '💬',
     '🎨',
     '🕵️',
-    '🎉'
+    '🎉',
   ];
 
   @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Stack(
-        children: [
-          // A soft glow behind the hero.
-          Positioned(
-            top: -160,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Container(
-                width: 560,
-                height: 420,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(colors: [
-                    Brand.violet.withValues(alpha: 0.35),
-                    Brand.violet.withValues(alpha: 0),
-                  ]),
+    return RepaintBoundary(
+      child: IgnorePointer(
+        child: Stack(
+          children: [
+            // A soft glow behind the hero.
+            Positioned(
+              top: -160,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  width: 560,
+                  height: 420,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(colors: [
+                      Brand.violet.withValues(alpha: 0.35),
+                      Brand.violet.withValues(alpha: 0),
+                    ]),
+                  ),
                 ),
               ),
             ),
-          ),
-          LayoutBuilder(
-            builder: (context, box) => AnimatedBuilder(
-              animation: _c,
-              builder: (context, _) => Stack(
-                children: [
-                  for (var i = 0; i < _doodles.length; i++)
-                    _doodle(i, box.biggest, _c.value),
-                ],
+            // Faded through the text colour rather than an Opacity layer:
+            // a full-screen layer would be composited on every scroll frame.
+            Positioned.fill(
+              child: LayoutBuilder(
+                builder: (context, box) => Stack(
+                  children: [
+                    for (var i = 0; i < _doodles.length; i++)
+                      _doodle(i, box.biggest),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _doodle(int i, Size size, double t) {
+  Widget _doodle(int i, Size size) {
+    // Fixed, scattered positions: the same on every visit.
     final rng = Random(i * 7919);
-    final baseX = rng.nextDouble();
-    final baseY = rng.nextDouble();
-    final speed = 0.5 + rng.nextDouble();
-    final phase = rng.nextDouble() * 2 * pi;
-    final angle = 2 * pi * t * speed + phase;
-    final x = (baseX * size.width + sin(angle) * 24) % size.width;
-    // Drift upwards, wrapping round.
-    final y =
-        (baseY * size.height - t * size.height * 0.25 * speed) % size.height;
     return Positioned(
-      left: x - 16,
-      top: y - 16,
-      child: Opacity(
-        opacity: 0.16 + 0.06 * sin(angle),
-        child: Transform.rotate(
-          angle: sin(angle) * 0.4,
-          child: Text(_doodles[i],
-              style: TextStyle(fontSize: 24 + 12 * rng.nextDouble())),
-        ),
+      left: rng.nextDouble() * size.width - 16,
+      top: rng.nextDouble() * size.height - 16,
+      child: Transform.rotate(
+        angle: (rng.nextDouble() - 0.5) * 0.8,
+        child: Text(_doodles[i],
+            style: TextStyle(
+              fontSize: 24 + 12 * rng.nextDouble(),
+              color: Colors.white.withValues(alpha: 0.18),
+            )),
       ),
     );
   }
