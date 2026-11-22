@@ -31,10 +31,11 @@ flutter:
   # the right font from the first frame and works offline. Only the weights
   # the theme uses are included. Licences: assets/fonts/*-OFL.txt.
   fonts:
-    - family: Fraunces
+    # Variable font (light to bold); the theme picks weights with
+    # FontVariation.
+    - family: Fredoka
       fonts:
-        - asset: assets/fonts/Fraunces-SemiBold.ttf
-          weight: 600
+        - asset: assets/fonts/Fredoka.ttf
     - family: Nunito
       fonts:
         - asset: assets/fonts/Nunito-Regular.ttf
@@ -45,7 +46,7 @@ flutter:
           weight: 700
 
   assets:
-    - assets/fonts/Fraunces-OFL.txt
+    - assets/fonts/Fredoka-OFL.txt
     - assets/fonts/Nunito-OFL.txt
 
 # App icons for every platform, generated from the SVGs in assets/icon/.
@@ -55,15 +56,15 @@ flutter_launcher_icons:
   image_path: "assets/icon/tavs_icon.png"
   android: true
   min_sdk_android: 21
-  adaptive_icon_background: "#D81B60"
+  adaptive_icon_background: "#6D28D9"
   adaptive_icon_foreground: "assets/icon/tavs_icon_foreground.png"
   ios: true
   remove_alpha_ios: true
   web:
     generate: true
     image_path: "assets/icon/tavs_icon.png"
-    background_color: "#D81B60"
-    theme_color: "#D81B60"
+    background_color: "#120D24"
+    theme_color: "#6D28D9"
   macos:
     generate: true
     image_path: "assets/icon/tavs_icon.png"

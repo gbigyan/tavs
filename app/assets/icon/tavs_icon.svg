@@ -1,17 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Tavs app icon: two overlapping hearts ("in sync") on pink.
-       Full-bleed square; each platform applies its own mask. Artwork stays
-       inside the central ~60% so round and squircle masks never clip it. -->
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#F06292"/>
-      <stop offset="1" stop-color="#C2185B"/>
-    </linearGradient>
-    <path id="heart" d="M0,38 C-6,32 -50,8 -50,-18 C-50,-38 -36,-50 -22,-50 C-10,-50 -3,-43 0,-35 C3,-43 10,-50 22,-50 C36,-50 50,-38 50,-18 C50,8 6,32 0,38 Z"/>
-  </defs>
-  <rect width="1024" height="1024" fill="url(#bg)"/>
-  <!-- Back heart, light pink, up and to the right -->
-  <use href="#heart" transform="translate(601 491) scale(3.9)" fill="#FFD3E2"/>
-  <!-- Front heart, white, outlined in the background colour so the two read apart -->
-  <use href="#heart" transform="translate(423 581) scale(3.9)" fill="#FFFFFF" stroke="#D81B60" stroke-width="6"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#7C3AED"/>
+    <stop offset="0.55" stop-color="#DB2777"/>
+    <stop offset="1" stop-color="#FF8A4C"/>
+  </linearGradient>
+  <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFFFFF"/>
+    <stop offset="1" stop-color="#EDE6FF"/>
+  </linearGradient>
+  <linearGradient id="pip" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#5B21B6"/>
+    <stop offset="1" stop-color="#1E1240"/>
+  </linearGradient>
+</defs><rect width="1024" height="1024" fill="url(#bg)"/><path d="M820 210 l18 52 l52 18 l-52 18 l-18 52 l-18 -52 l-52 -18 l52 -18 z" fill="#FFC93C"/><circle cx="210" cy="820" r="26" fill="#FFFFFF" opacity="0.35"/><g transform="rotate(-10 512 520)"><rect x="254.4" y="284.8" width="560" height="560" rx="123.2" fill="#1A0B3B" opacity="0.35"/><rect x="232.0" y="240.0" width="560" height="560" rx="123.2" fill="url(#face)"/><rect x="265.6" y="268.0" width="492.8" height="168.0" rx="98.6" fill="#FFFFFF" opacity="0.55"/><circle cx="383.2" cy="391.2" r="51.7" fill="url(#pip)"/><circle cx="512.0" cy="391.2" r="51.7" fill="url(#pip)"/><circle cx="640.8" cy="391.2" r="51.7" fill="url(#pip)"/><circle cx="512.0" cy="520.0" r="51.7" fill="url(#pip)"/><circle cx="512.0" cy="648.8" r="51.7" fill="url(#pip)"/></g></svg>

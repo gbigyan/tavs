@@ -83,6 +83,9 @@ class HostServer {
     if (_http != null) return;
     final http =
         await HttpServer.bind(address ?? InternetAddress.anyIPv4, port);
+    // Gzip responses for clients that accept it: the web app's main script
+    // shrinks from about 2.7 MB to 0.8 MB.
+    http.autoCompress = true;
     _http = http;
     http.listen(_onRequest);
   }
@@ -415,6 +418,7 @@ class HostServer {
 
   void _seatConnection(_Connection conn, Room room, Seat seat) {
     seat.socket = conn.socket;
+    seat.sentHeavy.clear(); // A new connection has nothing yet.
     conn
       ..room = room
       ..seat = seat;

@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:game_core/game_core.dart';
+
+import '../audio/sfx.dart';
+import '../theme/brand.dart';
+import '../widgets/player_avatar.dart';
 
 import '../games/in_sync_view.dart';
+import '../games/most_likely_to_view.dart';
+import '../games/odd_one_out_view.dart';
 import '../games/sketch_view.dart';
 import '../games/who_view.dart';
 import '../net/game_client.dart';
@@ -23,16 +30,19 @@ class RoomScreen extends StatelessWidget {
 
         return Scaffold(
           appBar: AppBar(
-            title: Text('Room ${client.code ?? ''}'),
-            actions: [
-              TextButton(
-                onPressed: () async {
-                  await client.leave();
-                  if (context.mounted) Navigator.of(context).pop();
-                },
-                child: const Text('Leave'),
-              ),
-            ],
+            leading: IconButton(
+              tooltip: 'Leave the game',
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () async {
+                await client.leave();
+                if (context.mounted) Navigator.of(context).pop();
+              },
+            ),
+            title: _RoomTitle(
+              game: games[client.gameId]?.displayName ?? 'Tavs',
+              code: client.code ?? '',
+            ),
+            actions: const [MuteButton(), SizedBox(width: 4)],
           ),
           body: SafeArea(
             child: Column(
@@ -54,18 +64,46 @@ class RoomScreen extends StatelessWidget {
                         'and code ${client.code}',
                   ),
                 Expanded(
-                  child: switch (client.gameId) {
-                    'in_sync' => InSyncView(client: client),
-                    'sketch' => SketchView(client: client),
-                    'who_is_it' => WhoView(client: client),
-                    _ => _CounterView(client: client),
-                  },
+                  // Lets avatars tell apart players with the same initial.
+                  child: PlayerRoster(
+                    players: client.players,
+                    child: switch (client.gameId) {
+                      'in_sync' => InSyncView(client: client),
+                      'sketch' => SketchView(client: client),
+                      'who_is_it' => WhoView(client: client),
+                      'odd_one_out' => OddOneOutView(client: client),
+                      'most_likely_to' => MostLikelyToView(client: client),
+                      _ => _CounterView(client: client),
+                    },
+                  ),
                 ),
               ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// "Sketch It" over a small "Room ABCD" badge.
+class _RoomTitle extends StatelessWidget {
+  const _RoomTitle({required this.game, required this.code});
+
+  final String game;
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(game, style: Brand.display(theme.textTheme.titleLarge, 600)),
+        Text('Room $code',
+            style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant, letterSpacing: 1.5)),
+      ],
     );
   }
 }

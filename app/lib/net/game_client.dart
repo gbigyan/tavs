@@ -136,7 +136,15 @@ class GameClient extends ChangeNotifier {
         status = ConnectionStatus.inRoom;
       case final RoomUpdate m:
         players = m.players;
-        state = m.state;
+        // Keys the host left out because we already have them.
+        final previous = state;
+        state = m.kept.isEmpty
+            ? m.state
+            : {
+                ...m.state,
+                for (final k in m.kept)
+                  if (previous.containsKey(k)) k: previous[k],
+              };
         final ms = m.timerMs;
         timerEndsAt =
             ms == null ? null : DateTime.now().add(Duration(milliseconds: ms));

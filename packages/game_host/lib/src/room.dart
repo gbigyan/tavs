@@ -13,6 +13,11 @@ class Seat {
   final String token;
   WebSocket? socket;
 
+  /// The heavy state values (see `GameRules.heavyKeys`) this connection
+  /// already has, so unchanged ones are not sent again. Reset whenever a
+  /// new connection takes the seat.
+  final Map<String, Object?> sentHeavy = {};
+
   bool get connected => socket != null;
 }
 
@@ -88,13 +93,27 @@ class Room {
         ?.difference(DateTime.now())
         .inMilliseconds
         .clamp(0, 1 << 31);
+    final heavy = game.heavyKeys;
     for (final seat in seats.values) {
       final socket = seat.socket;
       if (socket == null) continue;
+      final view = game.viewFor(state, seat.id);
+      final kept = <String>[];
+      for (final key in heavy) {
+        if (!view.containsKey(key)) continue;
+        if (seat.sentHeavy.containsKey(key) &&
+            identical(view[key], seat.sentHeavy[key])) {
+          view.remove(key);
+          kept.add(key);
+        } else {
+          seat.sentHeavy[key] = view[key];
+        }
+      }
       socket.add(RoomUpdate(
         players: players,
-        state: game.viewFor(state, seat.id),
+        state: view,
         timerMs: timerMs,
+        kept: kept,
       ).encode());
     }
   }
@@ -102,8 +121,17 @@ class Room {
   /// Passes a streamed action from [fromId] to everyone else.
   void relay(String fromId, Map<String, Object?> action) {
     final message = Relay(from: fromId, action: action).encode();
+    final heavy = game.heavyKeys;
     for (final seat in seats.values) {
-      if (seat.id != fromId) seat.socket?.add(message);
+      if (seat.id == fromId || seat.socket == null) continue;
+      seat.socket!.add(message);
+      // Folding in the relay brings their copy level with ours.
+      if (heavy.isNotEmpty) {
+        final view = game.viewFor(state, seat.id);
+        for (final key in heavy) {
+          if (view.containsKey(key)) seat.sentHeavy[key] = view[key];
+        }
+      }
     }
   }
 }

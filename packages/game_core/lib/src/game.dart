@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'games/counter_game.dart';
 import 'games/in_sync_game.dart';
+import 'games/most_likely_to_game.dart';
+import 'games/odd_one_out_game.dart';
 import 'games/sketch_game.dart';
 import 'games/who_game.dart';
 
@@ -67,6 +69,13 @@ abstract class GameRules {
   /// [applyStreamed]. Streamed actions must not need hiding from anyone.
   bool isStreamed(Map<String, Object?> action) => false;
 
+  /// Large state entries (such as a drawing) that players usually already
+  /// have. The host sends each one only when it changed since that player
+  /// last received it; otherwise the update lists it in `kept` and the
+  /// player keeps their copy. Values must be replaced, never changed in
+  /// place, so "unchanged" can be checked by identity.
+  Set<String> get heavyKeys => const {};
+
   /// Folds a relayed streamed [action] into a player's [view]. Must not
   /// throw; ignore anything that does not fit.
   Map<String, Object?> applyStreamed(
@@ -113,4 +122,6 @@ const Map<String, GameRules> games = {
   'in_sync': InSyncGame(),
   'sketch': SketchGame(),
   'who_is_it': WhoGame(),
+  'odd_one_out': OddOneOutGame(),
+  'most_likely_to': MostLikelyToGame(),
 };

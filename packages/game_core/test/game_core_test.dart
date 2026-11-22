@@ -289,8 +289,15 @@ void main() {
       expect(s['phase'], 'reveal');
       expect(s['winner'], 'p3');
       expect(s['points'], 10);
-      expect(scores(s), {'p1': 3, 'p2': 0, 'p3': 10});
+      // The drawer gets half, rounded up.
+      expect(scores(s), {'p1': 5, 'p2': 0, 'p3': 10});
       expect(game.viewFor(s, 'p2')['word'], isNotNull);
+    });
+
+    test('the drawer\'s share shrinks with a slow drawing too', () {
+      expect(SketchGame.drawerPointsFor(10), 5); // within 15 seconds
+      expect(SketchGame.drawerPointsFor(7), 4);
+      expect(SketchGame.drawerPointsFor(3), 2); // at the buzzer
     });
 
     test('guess points slide from 10 to 3 over the turn', () {
@@ -441,10 +448,34 @@ void main() {
       s = act(s, 'p2', {'type': 'correct', 'by': 'p1'});
       s = act(s, hostPlayerId, {'type': 'next', 'round': 1});
       expect(s['phase'], 'done');
-      expect(scores(s), {'p1': 13, 'p2': 13});
+      expect(scores(s), {'p1': 15, 'p2': 15});
       s = act(s, 'p2', {'type': 'start'});
       expect(s['turnsEach'], 1);
       expect(scores(s), {'p1': 0, 'p2': 0});
+    });
+
+    test('near misses are spotted', () {
+      bool c(String g, String w) => SketchGame.isCloseGuess(g, w);
+      expect(c('teddy bera', 'Teddy bear'), isTrue); // swapped letters
+      expect(c('giraff', 'Giraffe'), isTrue); // one missing
+      expect(c('teddy', 'Teddy bear'), isTrue); // one of two words
+      expect(c('elefant', 'Elephant'), isTrue); // two off, long word
+      expect(c('cat', 'Cat'), isFalse); // exact is not "close"
+      expect(c('bat', 'Cat'), isFalse); // short words: no near misses
+      expect(c('table', 'Apple'), isFalse);
+    });
+
+    test('a near miss is private, scores nothing, and is counted', () {
+      const near = SketchGame(words: ['Giraffe']);
+      var s = near.playerJoined(near.initialState(['p1'], rng), 'p2');
+      s = near.playerJoined(s, 'p3');
+      s = near.apply(s, 'p1', {'type': 'start', 'turnsEach': 1}, rng);
+      s = near.apply(s, 'p2', {'type': 'guess', 'text': 'girafe'}, rng);
+      expect(s['phase'], 'drawing');
+      expect(s['guesses'], isEmpty); // Not shown to the others.
+      expect(near.viewFor(s, 'p2')['close'], {'p2': 'girafe'});
+      expect(near.viewFor(s, 'p3')['close'], isEmpty);
+      expect(s['closeCounts'], {'p2': 1});
     });
 
     test('a new word restarts the turn clock', () {
@@ -486,7 +517,11 @@ void main() {
       expect(s['phase'], 'reveal');
       expect(s['winner'], 'p3');
       expect(s['points'], game.guessPoints(const Duration(seconds: 60)));
-      expect(scores(s), {'p1': 3, 'p2': 0, 'p3': s['points']});
+      expect(scores(s), {
+        'p1': SketchGame.drawerPointsFor(s['points'] as int),
+        'p2': 0,
+        'p3': s['points'],
+      });
       // The winning guess is not shown; the wrong one still is.
       expect(s['guesses'], [
         {'by': 'p2', 'text': 'nope'},
@@ -657,6 +692,302 @@ void main() {
         hasLength(whoPeople.length),
       );
       expect(games['who_is_it'], isA<WhoGame>());
+    });
+  });
+
+  group('OddOneOutGame', () {
+    const game = OddOneOutGame(categories: [
+      (name: 'Fruit', words: ['Apple', 'Banana', 'Cherry']),
+    ]);
+
+    Map<String, Object?> act(
+      Map<String, Object?> s,
+      String p,
+      Map<String, Object?> a, [
+      int seed = 1,
+    ]) =>
+        game.apply(s, p, a, Random(seed));
+
+    Map<String, Object?> started({int rounds = 2, int seed = 1}) {
+      var s = game.initialState(['p1'], Random(seed));
+      s = game.playerJoined(s, 'p2');
+      s = game.playerJoined(s, 'p3');
+      s = game.playerJoined(s, 'p4');
+      return act(s, 'p1', {'type': 'start', 'rounds': rounds}, seed);
+    }
+
+    /// Everyone gives a clue in turn.
+    Map<String, Object?> allClues(Map<String, Object?> s) {
+      for (final p in (s['clueOrder'] as List).cast<String>()) {
+        s = act(s, p, {'type': 'clue', 'text': 'clue from $p'});
+      }
+      return s;
+    }
+
+    String outsider(Map<String, Object?> s) => s['outsider'] as String;
+    List<String> others(Map<String, Object?> s) => (s['players'] as List)
+        .cast<String>()
+        .where((p) => p != outsider(s))
+        .toList();
+    Map<String, Object?> scores(Map<String, Object?> s) =>
+        Map<String, Object?>.from(s['scores'] as Map);
+
+    test('needs three players; the odd one out sees only the category', () {
+      var two = game.playerJoined(game.initialState(['p1'], Random(1)), 'p2');
+      expect(() => act(two, 'p1', {'type': 'start'}),
+          throwsA(isA<IllegalAction>()));
+
+      final s = started();
+      expect(s['phase'], 'clues');
+      final odd = game.viewFor(s, outsider(s));
+      expect(odd['youAreOutsider'], isTrue);
+      expect(odd.containsKey('word'), isFalse);
+      expect(odd['category'], 'Fruit');
+      final normal = game.viewFor(s, others(s).first);
+      expect(normal['youAreOutsider'], isFalse);
+      expect(normal['word'], isIn(['Apple', 'Banana', 'Cherry']));
+      expect(normal.containsKey('outsider'), isFalse); // Secret for everyone.
+    });
+
+    test('clues go round in order; a slow player is skipped', () {
+      var s = started();
+      final order = (s['clueOrder'] as List).cast<String>();
+      expect(order.toSet(), {'p1', 'p2', 'p3', 'p4'});
+      expect(
+        () => act(s, order[1], {'type': 'clue', 'text': 'too early'}),
+        throwsA(isA<IllegalAction>()),
+      );
+      s = act(s, order[0], {'type': 'clue', 'text': 'red'});
+      s = act(s, hostPlayerId,
+          {'type': 'timeout', 'phase': 'clues', 'round': 0, 'index': 1});
+      expect((s['clues'] as List)[1], {'by': order[1], 'text': '…'});
+      expect(game.timer(s)!.key, 'clue:0:2');
+      s = act(s, order[2], {'type': 'clue', 'text': 'sweet'});
+      s = act(s, order[3], {'type': 'clue', 'text': 'tree'});
+      expect(s['phase'], 'vote');
+    });
+
+    test('votes are secret until the end, and not for yourself', () {
+      var s = allClues(started());
+      final voters = (s['players'] as List).cast<String>();
+      expect(
+        () => act(s, 'p1', {'type': 'vote', 'target': 'p1'}),
+        throwsA(isA<IllegalAction>()),
+      );
+      s = act(s, voters[0], {'type': 'vote', 'target': voters[1]});
+      final view = game.viewFor(s, voters[2]);
+      expect(view['voted'], [voters[0]]);
+      expect(view['votes'], isEmpty);
+      expect(game.viewFor(s, voters[0])['votes'], {voters[0]: voters[1]});
+    });
+
+    test('caught, then a wrong guess: the detectives score', () {
+      var s = allClues(started());
+      final odd = outsider(s);
+      final friends = others(s);
+      for (final p in friends) {
+        s = act(s, p, {'type': 'vote', 'target': odd});
+      }
+      s = act(s, odd, {'type': 'vote', 'target': friends.first});
+      expect(s['phase'], 'guess');
+      expect(game.viewFor(s, friends.first)['caught'], odd);
+      s = act(s, odd, {'type': 'guessWord', 'text': 'Grape'});
+      expect(s['phase'], 'reveal');
+      expect(s['result'], 'caught');
+      expect(scores(s), {
+        for (final p in friends) p: OddOneOutGame.catchPoints,
+        odd: 0,
+      });
+      expect(game.viewFor(s, friends.first)['outsider'], odd); // Revealed.
+    });
+
+    test('caught, but guessing the word steals points', () {
+      var s = allClues(started());
+      final odd = outsider(s);
+      final word = s['word'] as String;
+      for (final p in others(s)) {
+        s = act(s, p, {'type': 'vote', 'target': odd});
+      }
+      s = act(s, odd, {'type': 'vote', 'target': others(s).first});
+      s = act(
+          s, odd, {'type': 'guessWord', 'text': ' the ${word.toLowerCase()} '});
+      expect(s['result'], 'stolen');
+      expect(scores(s)[odd], OddOneOutGame.stealPoints);
+    });
+
+    test('a tie or a wrong pick lets the odd one out escape', () {
+      var s = allClues(started());
+      final odd = outsider(s);
+      final [a, b, c] = others(s);
+      // Two votes each on two players: nobody stands out.
+      s = act(s, a, {'type': 'vote', 'target': odd});
+      s = act(s, odd, {'type': 'vote', 'target': b});
+      s = act(s, b, {'type': 'vote', 'target': odd});
+      s = act(s, c, {'type': 'vote', 'target': b});
+      expect(s['result'], 'escaped');
+      expect(scores(s)[odd], OddOneOutGame.escapePoints);
+      expect(scores(s)[a], OddOneOutGame.catchPoints); // Right, if outvoted.
+      expect(scores(s)[c], 0);
+    });
+
+    test('the vote timer counts whatever votes are in', () {
+      var s = allClues(started());
+      s = act(
+          s, hostPlayerId, {'type': 'timeout', 'phase': 'vote', 'round': 0});
+      expect(s['result'], 'escaped'); // Nobody voted.
+    });
+
+    test('rounds move on and the game ends; late joiners wait', () {
+      var s = allClues(started(rounds: 2));
+      s = act(
+          s, hostPlayerId, {'type': 'timeout', 'phase': 'vote', 'round': 0});
+      s = game.playerJoined(s, 'p5');
+      expect(game.timer(s)!.action, {'type': 'next', 'round': 0});
+      s = act(s, hostPlayerId, {'type': 'next', 'round': 0});
+      expect(s['round'], 1);
+      expect((s['roundPlayers'] as List), contains('p5'));
+      expect(s['word'], isNot((s['history'] as List).single['word']));
+      s = allClues(s);
+      s = act(
+          s, hostPlayerId, {'type': 'timeout', 'phase': 'vote', 'round': 1});
+      s = act(s, hostPlayerId, {'type': 'next', 'round': 1});
+      expect(s['phase'], 'done');
+    });
+
+    test('a joiner mid-round cannot vote until the next round', () {
+      var s = allClues(started());
+      s = game.playerJoined(s, 'p5');
+      expect(
+        () => act(s, 'p5', {'type': 'vote', 'target': 'p1'}),
+        throwsA(isA<IllegalAction>()),
+      );
+    });
+
+    test('if the odd one out leaves, the round is void', () {
+      var s = started();
+      s = game.playerLeft(s, outsider(s));
+      expect(s['phase'], 'reveal');
+      expect(s['result'], 'void');
+      expect((s['scores'] as Map).values.every((v) => v == 0), isTrue);
+    });
+
+    test('a clue giver leaving passes the turn on', () {
+      var s = started();
+      final order = (s['clueOrder'] as List).cast<String>();
+      final leaver = order[0] == outsider(s) ? order[1] : order[0];
+      s = game.playerLeft(s, leaver);
+      expect((s['clueOrder'] as List), isNot(contains(leaver)));
+      expect(s['phase'], 'clues');
+    });
+
+    test('the real word bank is sound', () {
+      expect(oddOneOutCategories.length, greaterThanOrEqualTo(15));
+      for (final c in oddOneOutCategories) {
+        expect(c.words.length, greaterThanOrEqualTo(10), reason: c.name);
+        expect(c.words.map((w) => w.toLowerCase()).toSet(),
+            hasLength(c.words.length),
+            reason: c.name);
+      }
+      expect(games['odd_one_out'], isA<OddOneOutGame>());
+    });
+  });
+
+  group('MostLikelyToGame', () {
+    const game = MostLikelyToGame(prompts: ['nap', 'sing', 'dance']);
+
+    Map<String, Object?> act(
+      Map<String, Object?> s,
+      String p,
+      Map<String, Object?> a,
+    ) =>
+        game.apply(s, p, a, Random(2));
+
+    Map<String, Object?> started({int rounds = 2}) {
+      var s = game.initialState(['p1'], Random(2));
+      for (final p in ['p2', 'p3', 'p4']) {
+        s = game.playerJoined(s, p);
+      }
+      return act(s, 'p1', {'type': 'start', 'rounds': rounds});
+    }
+
+    Map<String, Object?> scores(Map<String, Object?> s) =>
+        Map<String, Object?>.from(s['scores'] as Map);
+
+    test('needs three players and deals a prompt', () {
+      final two = game.playerJoined(game.initialState(['p1'], Random(1)), 'p2');
+      expect(() => act(two, 'p1', {'type': 'start'}),
+          throwsA(isA<IllegalAction>()));
+      final s = started();
+      expect(s['phase'], 'vote');
+      expect(s['prompt'], isIn(['nap', 'sing', 'dance']));
+      expect(game.viewFor(s, 'p1').containsKey('deck'), isFalse);
+    });
+
+    test('votes stay anonymous, even at the reveal', () {
+      var s = started();
+      s = act(s, 'p1', {'type': 'vote', 'target': 'p1'}); // Self is fine.
+      final view = game.viewFor(s, 'p2');
+      expect(view['voted'], ['p1']);
+      expect(view.containsKey('votes'), isFalse);
+      expect(view.containsKey('myVote'), isFalse);
+      expect(game.viewFor(s, 'p1')['myVote'], 'p1');
+      for (final p in ['p2', 'p3', 'p4']) {
+        s = act(s, p, {'type': 'vote', 'target': 'p2'});
+      }
+      expect(s['phase'], 'reveal');
+      expect(game.viewFor(s, 'p3').containsKey('votes'), isFalse);
+      expect(s['tally'], {'p1': 1, 'p2': 3});
+    });
+
+    test('the title goes to the most votes; voting with the room scores', () {
+      var s = started();
+      s = act(s, 'p1', {'type': 'vote', 'target': 'p2'});
+      s = act(s, 'p2', {'type': 'vote', 'target': 'p3'});
+      s = act(s, 'p3', {'type': 'vote', 'target': 'p2'});
+      s = act(s, 'p4', {'type': 'vote', 'target': 'p4'});
+      expect(s['winners'], ['p2']);
+      expect(scores(s), {'p1': 1, 'p2': 0, 'p3': 1, 'p4': 0});
+    });
+
+    test('ties share the title', () {
+      var s = started();
+      s = act(s, 'p1', {'type': 'vote', 'target': 'p2'});
+      s = act(s, 'p2', {'type': 'vote', 'target': 'p3'});
+      s = act(s, 'p3', {'type': 'vote', 'target': 'p2'});
+      s = act(s, 'p4', {'type': 'vote', 'target': 'p3'});
+      expect(s['winners'], ['p2', 'p3']);
+      expect(scores(s).values.every((v) => v == 1), isTrue);
+    });
+
+    test('the timer reveals what is in; then prompts run out', () {
+      var s = started(rounds: 2);
+      s = act(s, 'p1', {'type': 'vote', 'target': 'p4'});
+      s = act(s, hostPlayerId, {'type': 'timeout', 'round': 0});
+      expect(s['winners'], ['p4']);
+      expect(game.timer(s)!.action, {'type': 'next', 'round': 0});
+      s = act(s, hostPlayerId, {'type': 'next', 'round': 0});
+      expect(s['prompt'], isNot((s['history'] as List).single['prompt']));
+      s = act(s, hostPlayerId, {'type': 'timeout', 'round': 1});
+      s = act(s, hostPlayerId, {'type': 'next', 'round': 1});
+      expect(s['phase'], 'done');
+    });
+
+    test('a leaver\'s votes vanish, and the round can finish without them', () {
+      var s = started();
+      for (final p in ['p1', 'p2', 'p3']) {
+        s = act(s, p, {'type': 'vote', 'target': 'p1'});
+      }
+      s = game.playerLeft(s, 'p4');
+      expect(s['phase'], 'reveal');
+      s = game.playerLeft(s, 'p3');
+      expect(s['phase'], 'lobby'); // Two left: not enough.
+    });
+
+    test('the real prompts are unique and plentiful', () {
+      expect(mostLikelyToPrompts.length, greaterThanOrEqualTo(80));
+      expect(
+          mostLikelyToPrompts.toSet(), hasLength(mostLikelyToPrompts.length));
+      expect(games['most_likely_to'], isA<MostLikelyToGame>());
     });
   });
 }

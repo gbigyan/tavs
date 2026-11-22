@@ -11,9 +11,14 @@ void main() {
     // The form stays hidden while checking for a game to rejoin.
     expect(find.text('Rejoining your game…'), findsOneWidget);
 
-    await tester.pumpAndSettle();
+    // The backdrop never stops drifting, so wait a set time.
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(tester.takeException(), isNull); // Nothing overflows.
     expect(find.text('Tavs'), findsOneWidget);
     expect(find.text('Who Is It?'), findsOneWidget);
     expect(find.text('Join room'), findsOneWidget);
+    expect(find.text('Sketch It'), findsOneWidget);
   });
 }

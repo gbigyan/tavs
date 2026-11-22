@@ -113,11 +113,19 @@ void main() {
       final client = _client(drawing());
       await _pumpAtPhoneSize(tester, client);
       // Cal's chip in the score strip (p2, the drawer, shows a brush).
+      // The timer ring never stops animating, so instead of waiting for
+      // everything to settle, step through the menu's animations.
+      Future<void> animate() async {
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
       await tester.tap(find.byTooltip('Cal: options'));
-      await tester.pumpAndSettle();
+      await animate();
       expect(find.text('Remove Cal'), findsOneWidget);
       await tester.tap(find.text('Remove Cal'));
-      await tester.pumpAndSettle();
+      await animate(); // The menu closes, then the dialog opens.
       expect(find.text('Remove Cal?'), findsOneWidget);
     });
   });

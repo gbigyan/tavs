@@ -3,9 +3,9 @@
     "short_name": "Tavs",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#D81B60",
-    "theme_color": "#D81B60",
-    "description": "In Sync: a game for couples to see how well they match.",
+    "background_color": "#120D24",
+    "theme_color": "#6D28D9",
+    "description": "Quick party games to play with friends, online. Draw, guess, bluff and vote in your browser.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

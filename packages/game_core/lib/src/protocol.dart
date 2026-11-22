@@ -134,6 +134,7 @@ sealed class ServerMessage {
           ],
           state: _asMap(json['state']),
           timerMs: json['timerMs'] as int?,
+          kept: (json['kept'] as List?)?.cast<String>() ?? const [],
         ),
       'relay' => Relay(
           from: json['from'] as String,
@@ -170,12 +171,22 @@ class Welcome extends ServerMessage {
 
 /// Full room snapshot, broadcast after every change.
 class RoomUpdate extends ServerMessage {
-  const RoomUpdate({required this.players, required this.state, this.timerMs});
+  const RoomUpdate({
+    required this.players,
+    required this.state,
+    this.timerMs,
+    this.kept = const [],
+  });
   final List<PlayerInfo> players;
   final Map<String, Object?> state;
 
   /// Milliseconds left on the game's timer, if one is running.
   final int? timerMs;
+
+  /// State keys left out because they have not changed since this player
+  /// last received them: keep the previous values (see
+  /// `GameRules.heavyKeys`).
+  final List<String> kept;
 
   @override
   Map<String, Object?> toJson() => {
@@ -183,6 +194,7 @@ class RoomUpdate extends ServerMessage {
         'players': [for (final p in players) p.toJson()],
         'state': state,
         if (timerMs != null) 'timerMs': timerMs,
+        if (kept.isNotEmpty) 'kept': kept,
       };
 }
 

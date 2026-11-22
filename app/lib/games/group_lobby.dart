@@ -17,6 +17,7 @@ class GroupLobby extends StatelessWidget {
     required this.title,
     required this.description,
     required this.maxPlayers,
+    this.minPlayers = 2,
     required this.onStart,
     this.settings,
   });
@@ -25,6 +26,9 @@ class GroupLobby extends StatelessWidget {
   final String title;
   final String description;
   final int maxPlayers;
+
+  /// Connected players needed before the game can start.
+  final int minPlayers;
   final VoidCallback onStart;
 
   /// Shown above the start button, e.g. how many turns each.
@@ -40,7 +44,7 @@ class GroupLobby extends StatelessWidget {
         if (seated.contains(p.id)) p,
     ];
     final connected = players.where((p) => p.connected).length;
-    final ready = connected >= 2;
+    final ready = connected >= minPlayers;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -131,8 +135,8 @@ class GroupLobby extends StatelessWidget {
                   dimension: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                label: Text(players.length < 2
-                    ? 'Waiting for players…'
+                label: Text(players.length < minPlayers
+                    ? 'Waiting for ${minPlayers - players.length} more…'
                     : 'Room for more'),
               ),
           ],
@@ -147,7 +151,7 @@ class GroupLobby extends StatelessWidget {
           style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
           child: Text(ready
               ? 'Start with $connected players'
-              : 'Start when someone joins'),
+              : 'Needs at least $minPlayers players'),
         ),
       ],
     );

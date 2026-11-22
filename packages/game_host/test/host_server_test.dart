@@ -461,6 +461,12 @@ void main() {
           'p': [100, 100, 200, 200]
         },
       ]);
+      // The guessers already have the drawing from the relay, so the full
+      // update leaves it out and tells them to keep their copy.
+      final light = await g2
+          .next<RoomUpdate>((u) => (u.state['guesses'] as List).isNotEmpty);
+      expect(light.state.containsKey('strokes'), isFalse);
+      expect(light.kept, ['strokes']);
       await closeAll(players);
     });
 
@@ -476,7 +482,7 @@ void main() {
       expect(reveal.state['winner'], 'p2');
       // Within the first 15 seconds: full points.
       expect(reveal.state['points'], 10);
-      expect((reveal.state['scores'] as Map)['p1'], 3);
+      expect((reveal.state['scores'] as Map)['p1'], 5); // Half, rounded up.
       expect(reveal.timerMs, inInclusiveRange(1, 300));
       await closeAll(players);
     });

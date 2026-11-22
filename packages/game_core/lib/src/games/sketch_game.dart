@@ -5,7 +5,7 @@ import 'sketch_words.dart';
 
 /// Sketch It: players take turns drawing a random word while everyone else
 /// watches it appear live and guesses. The drawer marks who got it first;
-/// faster guesses score more, and the drawer scores too. Otherwise the
+/// faster guesses score more for the guesser and the drawer alike. Otherwise the
 /// turn ends when the timer runs out.
 ///
 /// Phases: `lobby` → `drawing` ⇄ `reveal` → `done` (→ `drawing` on replay).
@@ -53,10 +53,14 @@ class SketchGame extends GameRules {
 
   /// Points for the first correct guess: [maxGuessPoints] within
   /// [fullPointsFor] of the start, sliding down to [minGuessPoints] at the
-  /// buzzer. The drawer gets [drawerPoints] whenever someone gets it.
+  /// buzzer. The drawer gets half of that, rounded up ([drawerPointsFor]):
+  /// drawing slowly to shrink the guessers' points costs the drawer too.
   static const maxGuessPoints = 10;
   static const minGuessPoints = 3;
-  static const drawerPoints = 3;
+
+  /// The drawer's share when a guess of [guessPoints] lands: +5 for the
+  /// fastest guess, +2 at the buzzer.
+  static int drawerPointsFor(int guessPoints) => (guessPoints + 1) ~/ 2;
   static const fullPointsFor = Duration(seconds: 15);
 
   /// Pen colours, by index. The last one is the eraser: it paints in the
@@ -94,6 +98,7 @@ class SketchGame extends GameRules {
         'round': 0,
         'scores': <String, Object?>{for (final p in playerIds) p: 0},
         'drawCounts': <String, Object?>{},
+        'closeCounts': <String, Object?>{},
         'history': <Object?>[],
       };
 
@@ -124,6 +129,7 @@ class SketchGame extends GameRules {
         'lateJoiners': <Object?>[],
         'scores': <String, Object?>{for (final p in players) p: 0},
         'drawCounts': <String, Object?>{},
+        'closeCounts': <String, Object?>{},
         'history': <Object?>[],
         'drawer': null,
       }, random);
@@ -148,6 +154,7 @@ class SketchGame extends GameRules {
         'round': (state['round'] as int? ?? 0) + 1,
         'scores': <String, Object?>{for (final p in players) p: 0},
         'drawCounts': <String, Object?>{},
+        'closeCounts': <String, Object?>{},
         'history': <Object?>[],
         'drawer': null,
         'lateJoiners': <Object?>[],
@@ -194,6 +201,14 @@ class SketchGame extends GameRules {
       }
       if (text.length > maxGuessLength) {
         text = text.substring(0, maxGuessLength);
+      }
+      if (isCloseGuess(text, state['word'] as String? ?? '')) {
+        // Only the guesser hears "so close"; showing it to everyone would
+        // give the word away.
+        final close = _map(state['close'])..[playerId] = text;
+        final counts = _map(state['closeCounts']);
+        counts[playerId] = (counts[playerId] as int? ?? 0) + 1;
+        return {...state, 'close': close, 'closeCounts': counts};
       }
       final guesses = [
         ..._list(state['guesses']),
@@ -265,6 +280,38 @@ class SketchGame extends GameRules {
         w == '${g}es';
   }
 
+  /// Whether a typed [guess] is nearly [word]: one letter off (two for
+  /// long words), or one word of a two-word answer ("teddy" for "Teddy
+  /// bear"). An exact match is not "close"; see [matchesWord].
+  static bool isCloseGuess(String guess, String word) {
+    if (matchesWord(guess, word)) return false;
+    String norm(String s) =>
+        s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final g = norm(guess);
+    final w = norm(word);
+    if (g.length < 3 || w.length < 3) return false;
+    final parts = word.toLowerCase().split(RegExp(r'\s+')).map(norm);
+    if (parts.length > 1 && parts.contains(g)) return true;
+    final allowed = w.length >= 8 ? 2 : (w.length >= 4 ? 1 : 0);
+    return allowed > 0 && _distance(g, w, allowed) <= allowed;
+  }
+
+  /// Edit distance between [a] and [b], giving up above [limit].
+  static int _distance(String a, String b, int limit) {
+    if ((a.length - b.length).abs() > limit) return limit + 1;
+    var prev = List<int>.generate(b.length + 1, (i) => i);
+    for (var i = 1; i <= a.length; i++) {
+      final cur = List<int>.filled(b.length + 1, 0)..[0] = i;
+      for (var j = 1; j <= b.length; j++) {
+        final cost = a[i - 1] == b[j - 1] ? 0 : 1;
+        cur[j] = [prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost]
+            .reduce((x, y) => x < y ? x : y);
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+
   /// Points for a correct guess made with [left] on the clock (null when
   /// unknown, which counts as instant).
   int guessPoints(Duration? left) {
@@ -282,6 +329,9 @@ class SketchGame extends GameRules {
 
   @override
   bool isStreamed(Map<String, Object?> action) => action['type'] == 'draw';
+
+  @override
+  Set<String> get heavyKeys => const {'strokes'};
 
   @override
   Map<String, Object?> applyStreamed(
@@ -369,6 +419,11 @@ class SketchGame extends GameRules {
     if (state['phase'] == 'drawing' && state['drawer'] != playerId) {
       view.remove('word');
     }
+    // Each guesser only sees their own near miss.
+    final close = _map(state['close']);
+    view['close'] = {
+      if (close.containsKey(playerId)) playerId: close[playerId],
+    };
     return view;
   }
 
@@ -467,6 +522,7 @@ class SketchGame extends GameRules {
       'winner': null,
       'points': 0,
       'skips': 0,
+      'close': <String, Object?>{},
     }, random);
   }
 
@@ -499,7 +555,8 @@ class SketchGame extends GameRules {
     if (gotIt) {
       scores[winner] = (scores[winner] as int? ?? 0) + points;
       if (drawer != null && scores.containsKey(drawer)) {
-        scores[drawer] = (scores[drawer] as int? ?? 0) + drawerPoints;
+        scores[drawer] =
+            (scores[drawer] as int? ?? 0) + drawerPointsFor(points);
       }
     }
     return {
@@ -508,7 +565,7 @@ class SketchGame extends GameRules {
       'result': result,
       'winner': winner,
       'points': gotIt ? points : 0,
-      'drawerPoints': gotIt ? drawerPoints : 0,
+      'drawerPoints': gotIt ? drawerPointsFor(points) : 0,
       'scores': scores,
       'history': [
         ..._list(state['history']),
