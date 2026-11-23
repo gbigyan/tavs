@@ -256,6 +256,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final invitedGame = gameInfo(_invitedGameId ?? inviteGameFromLink());
 
     return Scaffold(
+      // On the web the page background and its glow are drawn by the
+      // browser (web/index.html), once, instead of by Flutter every frame.
+      backgroundColor: kIsWeb ? Colors.transparent : null,
       body: Stack(
         children: [
           const Positioned.fill(child: _Backdrop()),
@@ -528,8 +531,9 @@ class _Backdrop extends StatelessWidget {
       child: IgnorePointer(
         child: Stack(
           children: [
-            // A soft glow behind the hero.
-            Positioned(
+            // A soft glow behind the hero. The web page draws its own in CSS:
+            // a large gradient redrawn every frame is costly there.
+            if (!kIsWeb) Positioned(
               top: -160,
               left: 0,
               right: 0,
@@ -759,6 +763,10 @@ class _GameCardState extends State<_GameCard> {
                                 _Badge(
                                     icon: Icons.schedule_rounded,
                                     text: g.minutes),
+                                if (g.origin != null)
+                                  _Badge(
+                                      icon: Icons.public_rounded,
+                                      text: g.origin!),
                               ],
                             ),
                           ),

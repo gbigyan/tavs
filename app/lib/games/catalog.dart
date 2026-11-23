@@ -9,6 +9,7 @@ class GameInfo {
     required this.colors,
     required this.pitch,
     required this.minutes,
+    this.origin,
   });
 
   final String id;
@@ -20,6 +21,9 @@ class GameInfo {
 
   /// Rough length of a game, for the card's badge.
   final String minutes;
+
+  /// Where a traditional game comes from, e.g. "Nepal". Shown as a badge.
+  final String? origin;
 
   GameRules? get rules => games[id];
   String get name => rules?.displayName ?? id;
@@ -71,6 +75,15 @@ const gameInfos = [
     colors: [Color(0xFF14B8A6), Color(0xFF22C55E)],
     pitch: 'Become someone secret. 20 yes/no questions to crack who.',
     minutes: '15 min',
+  ),
+  GameInfo(
+    id: 'bagh_chal',
+    emoji: '🐯',
+    colors: [Color(0xFFF59E0B), Color(0xFF15803D)],
+    pitch: 'Four tigers hunt, twenty goats try to trap them. '
+        'A classic from Nepal.',
+    minutes: '10–15 min',
+    origin: 'Nepal',
   ),
 ];
 

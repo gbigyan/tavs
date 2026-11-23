@@ -65,6 +65,14 @@
   </div>
   <style>
     html, body { margin: 0; height: 100%; background: #120D24; }
+    /* The landing page's glow, behind the (transparent) app. It matches the
+       one the native app draws in _Backdrop (lib/screens/home_screen.dart). */
+    body {
+      background:
+        radial-gradient(circle 210px at 50% 50px,
+          rgba(124, 58, 237, 0.35), rgba(124, 58, 237, 0)) no-repeat,
+        #120D24;
+    }
     #splash {
       position: fixed; inset: 0; z-index: 0;
       display: flex; flex-direction: column; align-items: center;
@@ -93,6 +101,14 @@
       50% { transform: rotate(-4deg) scale(1.06); }
     }
   </style>
+  <script>
+    // Remove the loading screen once the app has drawn. Left in place, its
+    // endless animation kept the browser compositing under the app.
+    window.addEventListener('flutter-first-frame', function () {
+      var splash = document.getElementById('splash');
+      if (splash) splash.remove();
+    }, { once: true });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
