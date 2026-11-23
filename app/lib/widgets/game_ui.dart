@@ -222,20 +222,61 @@ class _RingPainter extends CustomPainter {
       old.endsAt != endsAt || old.total != total || old.track != track;
 }
 
-/// "1:23" next to a small ring: the time left, for headers.
+/// "1:23" next to a small ring: the time left, for headers. With [ticks],
+/// it blips each of the last [tickFrom] seconds and sounds the buzzer at 0.
 class CountdownText extends StatefulWidget {
-  const CountdownText({super.key, required this.endsAt, required this.total});
+  const CountdownText({
+    super.key,
+    required this.endsAt,
+    required this.total,
+    this.ticks = false,
+    this.tickFrom = 10,
+  });
 
   final DateTime? endsAt;
   final Duration total;
+  final bool ticks;
+  final int tickFrom;
 
   @override
   State<CountdownText> createState() => _CountdownTextState();
 }
 
 class _CountdownTextState extends State<CountdownText> {
-  late final Timer _ticker =
-      Timer.periodic(const Duration(milliseconds: 250), (_) => setState(() {}));
+  late final Timer _ticker;
+  int? _lastSecond;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastSecond = secondsLeft(widget.endsAt, widget.total);
+    _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      _maybeTick();
+      setState(() {});
+    });
+  }
+
+  void _maybeTick() {
+    final s = secondsLeft(widget.endsAt, widget.total);
+    if (s == _lastSecond) return;
+    final counting = _lastSecond != null && s < _lastSecond!;
+    _lastSecond = s;
+    if (!widget.ticks || widget.endsAt == null || !counting) return;
+    if (s == 0) {
+      Sfx.play(Sound.timeUp);
+    } else if (s <= widget.tickFrom) {
+      Sfx.play(Sound.tick);
+    }
+  }
+
+  @override
+  void didUpdateWidget(CountdownText old) {
+    super.didUpdateWidget(old);
+    // A new timer: start counting from it, without a stray tick.
+    if (old.endsAt != widget.endsAt) {
+      _lastSecond = secondsLeft(widget.endsAt, widget.total);
+    }
+  }
 
   @override
   void dispose() {
@@ -761,8 +802,14 @@ class NextButton extends StatefulWidget {
 }
 
 class _NextButtonState extends State<NextButton> {
-  late final Timer _ticker =
-      Timer.periodic(const Duration(milliseconds: 250), (_) => setState(() {}));
+  late final Timer _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(
+        const Duration(milliseconds: 250), (_) => setState(() {}));
+  }
 
   @override
   void dispose() {

@@ -193,10 +193,13 @@ class _LobbyState extends State<_Lobby> {
 
 /// Round number, the phase's countdown and everyone's score.
 class _Header extends StatelessWidget {
-  const _Header({required this.game, this.total});
+  const _Header({required this.game, this.total, this.ticks = false});
 
   final _Hang game;
   final Duration? total;
+
+  /// Tick through the last seconds: for whoever the clock is running on.
+  final bool ticks;
 
   @override
   Widget build(BuildContext context) {
@@ -219,7 +222,7 @@ class _Header extends StatelessWidget {
             ),
             const Spacer(),
             if (total != null)
-              CountdownText(endsAt: game.endsAt, total: total!),
+              CountdownText(endsAt: game.endsAt, total: total!, ticks: ticks),
           ],
         ),
         const SizedBox(height: 8),
@@ -886,7 +889,7 @@ class _ChoosePageState extends State<_ChoosePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Header(game: game, total: total),
+        _Header(game: game, total: total, ticks: true),
         const SizedBox(height: 16),
         Text('Your turn to set the word',
             textAlign: TextAlign.center,
@@ -1134,7 +1137,13 @@ class _GuessPageState extends State<_GuessPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Header(game: game, total: total),
+          // Once everyone is done, the clock is just the short pause
+          // before the reveal: hide it.
+          _Header(
+            game: game,
+            total: game.state['finished'] == true ? null : total,
+            ticks: _canGuess,
+          ),
           const SizedBox(height: 12),
           body,
         ],
