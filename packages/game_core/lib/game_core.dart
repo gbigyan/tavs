@@ -7,6 +7,7 @@ library;
 export 'src/game.dart';
 export 'src/games/bagh_chal_game.dart';
 export 'src/games/hangman_game.dart';
+export 'src/games/snakes_ladders_game.dart';
 export 'src/games/counter_game.dart';
 export 'src/games/in_sync_game.dart';
 export 'src/games/in_sync_questions.dart';

@@ -85,6 +85,15 @@ const gameInfos = [
     minutes: '15 min',
   ),
   GameInfo(
+    id: 'snakes_ladders',
+    emoji: '🐍',
+    colors: [Color(0xFF65A30D), Color(0xFF0891B2)],
+    pitch: 'Climb the ladders, dodge the snakes, race to 100. '
+        'Born in India as Moksha Patam.',
+    minutes: '10–20 min',
+    origin: 'India',
+  ),
+  GameInfo(
     id: 'bagh_chal',
     emoji: '🐯',
     colors: [Color(0xFFF59E0B), Color(0xFF15803D)],

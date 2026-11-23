@@ -7,6 +7,7 @@ import '../widgets/player_avatar.dart';
 
 import '../games/bagh_chal_view.dart';
 import '../games/hangman_view.dart';
+import '../games/snakes_ladders_view.dart';
 import '../games/in_sync_view.dart';
 import '../games/most_likely_to_view.dart';
 import '../games/odd_one_out_view.dart';
@@ -77,6 +78,7 @@ class RoomScreen extends StatelessWidget {
                       'most_likely_to' => MostLikelyToView(client: client),
                       'bagh_chal' => BaghChalView(client: client),
                       'hangman' => HangmanView(client: client),
+                      'snakes_ladders' => SnakesLaddersView(client: client),
                       _ => _CounterView(client: client),
                     },
                   ),

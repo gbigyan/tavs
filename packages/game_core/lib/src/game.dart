@@ -7,6 +7,7 @@ import 'games/in_sync_game.dart';
 import 'games/most_likely_to_game.dart';
 import 'games/odd_one_out_game.dart';
 import 'games/sketch_game.dart';
+import 'games/snakes_ladders_game.dart';
 import 'games/who_game.dart';
 
 /// A game plugged into the hub.
@@ -128,4 +129,5 @@ const Map<String, GameRules> games = {
   'most_likely_to': MostLikelyToGame(),
   'bagh_chal': BaghChalGame(),
   'hangman': HangmanGame(),
+  'snakes_ladders': SnakesLaddersGame(),
 };

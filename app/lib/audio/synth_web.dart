@@ -68,6 +68,10 @@ void playSound(Sound sound) {
       case Sound.burst:
         _noise(ctx, length: 0.28, volume: 0.5);
         _play(ctx, [(140, 0, 0.12)], type: 'sine', volume: 0.3);
+      case Sound.dice:
+        for (final at in [0.0, 0.07, 0.15, 0.26, 0.4]) {
+          _noise(ctx, length: 0.035, volume: 0.25, at: at);
+        }
     }
   } catch (_) {
     // No audio (blocked, unsupported): the game works fine without it.
@@ -99,7 +103,7 @@ void _play(
 
 /// A crack of white noise that dies away fast, like a balloon popping.
 void _noise(web.AudioContext ctx,
-    {required double length, required double volume}) {
+    {required double length, required double volume, double at = 0}) {
   final rate = ctx.sampleRate;
   final n = (rate * length).round();
   final random = Random();
@@ -112,10 +116,10 @@ void _noise(web.AudioContext ctx,
   buffer.copyToChannel(samples.toJS, 0);
   final source = ctx.createBufferSource()..buffer = buffer;
   final gain = ctx.createGain();
-  gain.gain.setValueAtTime(volume, ctx.currentTime);
+  gain.gain.setValueAtTime(volume, ctx.currentTime + at);
   source.connect(gain);
   gain.connect(ctx.destination);
-  source.start();
+  source.start(ctx.currentTime + at);
 }
 
 /// A short buzz on phones that support it (Android browsers).

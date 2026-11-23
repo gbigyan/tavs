@@ -33,4 +33,7 @@ enum Sound {
 
   /// A balloon bursting: a short crack of noise.
   burst,
+
+  /// A die rattling: a few quick clicks.
+  dice,
 }
