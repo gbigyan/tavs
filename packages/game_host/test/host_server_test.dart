@@ -346,6 +346,76 @@ void main() {
     });
   });
 
+  group('switching games', () {
+    Future<(_Client, _Client)> pair() async {
+      final ana = await connect();
+      ana.send(const CreateRoom(name: 'Ana', gameId: 'counter'));
+      final w = await ana.next<Welcome>();
+      final ben = await connect();
+      ben.send(JoinRoom(code: w.code, name: 'Ben'));
+      await ben.next<Welcome>();
+      await ana.next<RoomUpdate>((u) => u.players.length == 2);
+      return (ana, ben);
+    }
+
+    test('the host moves everyone to another game', () async {
+      final (ana, ben) = await pair();
+      ana.send(const SwitchGame('bagh_chal'));
+      for (final c in [ana, ben]) {
+        final u = await c.next<RoomUpdate>((u) => u.gameId == 'bagh_chal');
+        expect(u.state['phase'], 'lobby');
+        expect(u.state['players'], ['p1', 'p2']);
+        expect(u.players.map((p) => p.name), ['Ana', 'Ben']);
+      }
+      await ana.close();
+      await ben.close();
+    });
+
+    test('restarting the same game starts it over', () async {
+      final (ana, ben) = await pair();
+      ben.send(const SendAction({'type': 'increment'}));
+      await ana.next<RoomUpdate>((u) => u.state['count'] == 1);
+      ana.send(const SwitchGame('counter'));
+      final u = await ana.next<RoomUpdate>((u) => u.state['count'] == 0);
+      expect(u.gameId, 'counter');
+      await ana.close();
+      await ben.close();
+    });
+
+    test('only the host can, and only to a known game', () async {
+      final (ana, ben) = await pair();
+      ben.send(const SwitchGame('bagh_chal'));
+      expect((await ben.next<ErrorMessage>()).reason, contains('host'));
+      ana.send(const SwitchGame('nope'));
+      expect((await ana.next<ErrorMessage>()).reason, contains('Unknown'));
+      await ana.close();
+      await ben.close();
+    });
+  });
+
+  test('reactions reach everyone, but not too fast', () async {
+    final ana = await connect();
+    ana.send(const CreateRoom(name: 'Ana', gameId: 'counter'));
+    final w = await ana.next<Welcome>();
+    final ben = await connect();
+    ben.send(JoinRoom(code: w.code, name: 'Ben'));
+    await ben.next<Welcome>();
+
+    ben.send(const React('😂'));
+    ben.send(const React('🔥')); // Too soon after the first: dropped.
+    ben.send(const React('🍕')); // Not on the list: dropped.
+    for (final c in [ana, ben]) {
+      final r = await c.next<Reaction>();
+      expect(r.from, 'p2');
+      expect(r.emoji, '😂');
+    }
+    await Future<void>.delayed(HostServer.reactionGap);
+    ben.send(const React('👏'));
+    expect((await ana.next<Reaction>()).emoji, '👏');
+    await ana.close();
+    await ben.close();
+  });
+
   group('kicking', () {
     Future<(_Client, _Client, String)> twoPlayers() async {
       final ana = await connect();

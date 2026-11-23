@@ -18,7 +18,8 @@ void main() {
     expect(tester.takeException(), isNull); // Nothing overflows.
     expect(find.text('Tavs'), findsOneWidget);
     expect(find.text('Who Is It?'), findsOneWidget);
-    expect(find.text('Join room'), findsOneWidget);
+    expect(find.text('Join'), findsOneWidget);
+    expect(find.text('Got a room code?'), findsOneWidget);
     expect(find.text('Sketch It'), findsOneWidget);
   });
 }

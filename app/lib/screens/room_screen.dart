@@ -6,6 +6,8 @@ import '../theme/brand.dart';
 import '../widgets/player_avatar.dart';
 
 import '../games/bagh_chal_view.dart';
+import '../games/host_menu.dart';
+import '../widgets/reactions.dart';
 import '../games/hangman_view.dart';
 import '../games/snakes_ladders_view.dart';
 import '../games/in_sync_view.dart';
@@ -15,7 +17,7 @@ import '../games/sketch_view.dart';
 import '../games/who_view.dart';
 import '../net/game_client.dart';
 
-class RoomScreen extends StatelessWidget {
+class RoomScreen extends StatefulWidget {
   const RoomScreen({super.key, required this.client, this.shareAddress});
 
   final GameClient client;
@@ -24,7 +26,14 @@ class RoomScreen extends StatelessWidget {
   final String? shareAddress;
 
   @override
+  State<RoomScreen> createState() => _RoomScreenState();
+}
+
+class _RoomScreenState extends State<RoomScreen> {
+  @override
   Widget build(BuildContext context) {
+    final client = widget.client;
+    final shareAddress = widget.shareAddress;
     return ListenableBuilder(
       listenable: client,
       builder: (context, _) {
@@ -45,7 +54,14 @@ class RoomScreen extends StatelessWidget {
               game: games[client.gameId]?.displayName ?? 'Tavs',
               code: client.code ?? '',
             ),
-            actions: const [MuteButton(), SizedBox(width: 4)],
+            actions: [
+              if (client.inRoom) ReactButton(client: client),
+              const MuteButton(),
+              if (client.isHost && client.inRoom)
+                HostGameMenu(client: client)
+              else
+                const SizedBox(width: 4),
+            ],
           ),
           body: SafeArea(
             child: Column(
@@ -70,17 +86,24 @@ class RoomScreen extends StatelessWidget {
                   // Lets avatars tell apart players with the same initial.
                   child: PlayerRoster(
                     players: client.players,
-                    child: switch (client.gameId) {
-                      'in_sync' => InSyncView(client: client),
-                      'sketch' => SketchView(client: client),
-                      'who_is_it' => WhoView(client: client),
-                      'odd_one_out' => OddOneOutView(client: client),
-                      'most_likely_to' => MostLikelyToView(client: client),
-                      'bagh_chal' => BaghChalView(client: client),
-                      'hangman' => HangmanView(client: client),
-                      'snakes_ladders' => SnakesLaddersView(client: client),
-                      _ => _CounterView(client: client),
-                    },
+                    child: ReactionLayer(
+                      client: client,
+                      // A new game gets a fresh view, not the old one's state.
+                      child: KeyedSubtree(
+                        key: ValueKey(client.gameId),
+                        child: switch (client.gameId) {
+                          'in_sync' => InSyncView(client: client),
+                          'sketch' => SketchView(client: client),
+                          'who_is_it' => WhoView(client: client),
+                          'odd_one_out' => OddOneOutView(client: client),
+                          'most_likely_to' => MostLikelyToView(client: client),
+                          'bagh_chal' => BaghChalView(client: client),
+                          'hangman' => HangmanView(client: client),
+                          'snakes_ladders' => SnakesLaddersView(client: client),
+                          _ => _CounterView(client: client),
+                        },
+                      ),
+                    ),
                   ),
                 ),
               ],

@@ -4,8 +4,8 @@ import 'player.dart';
 
 /// Messages are JSON text frames over a WebSocket at `/ws`.
 ///
-/// Client -> host: create, join, action, leave, kick.
-/// Host -> client: welcome, room, relay, error.
+/// Client -> host: create, join, action, leave, kick, switch, react.
+/// Host -> client: welcome, room, relay, reaction, error.
 
 /// WebSocket close code the host uses when the same seat connects again
 /// from another tab or device. The old connection must not reconnect, or
@@ -15,6 +15,9 @@ const seatTakenCloseCode = 4001;
 /// WebSocket close code for a player the host removed from the room. The
 /// client must not reconnect.
 const kickedCloseCode = 4002;
+
+/// Emoji players can send to the whole room as a quick reaction.
+const reactionEmojis = ['😂', '😮', '👏', '❤️', '🔥', '😭', '🎉', '🙈'];
 
 Map<String, Object?> _asMap(Object? value) =>
     Map<String, Object?>.from(value as Map);
@@ -45,6 +48,8 @@ sealed class ClientMessage {
       'action' => SendAction(_asMap(json['action'])),
       'leave' => const LeaveRoom(),
       'kick' => KickPlayer(json['playerId'] as String),
+      'switch' => SwitchGame(json['gameId'] as String),
+      'react' => React(json['emoji'] as String),
       _ => throw FormatException('Unknown client message: ${json['type']}'),
     };
   }
@@ -99,6 +104,25 @@ class KickPlayer extends ClientMessage {
   Map<String, Object?> toJson() => {'type': 'kick', 'playerId': playerId};
 }
 
+/// Start the room over with [gameId], keeping everyone in it. The same
+/// game restarts it. Only the host may do this.
+class SwitchGame extends ClientMessage {
+  const SwitchGame(this.gameId);
+  final String gameId;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'switch', 'gameId': gameId};
+}
+
+/// Send one of [reactionEmojis] to everyone in the room.
+class React extends ClientMessage {
+  const React(this.emoji);
+  final String emoji;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'react', 'emoji': emoji};
+}
+
 /// Give up the seat for good.
 class LeaveRoom extends ClientMessage {
   const LeaveRoom();
@@ -135,10 +159,15 @@ sealed class ServerMessage {
           state: _asMap(json['state']),
           timerMs: json['timerMs'] as int?,
           kept: (json['kept'] as List?)?.cast<String>() ?? const [],
+          gameId: json['gameId'] as String?,
         ),
       'relay' => Relay(
           from: json['from'] as String,
           action: _asMap(json['action']),
+        ),
+      'reaction' => Reaction(
+          from: json['from'] as String,
+          emoji: json['emoji'] as String,
         ),
       'error' => ErrorMessage(json['reason'] as String),
       _ => throw FormatException('Unknown server message: ${json['type']}'),
@@ -176,6 +205,7 @@ class RoomUpdate extends ServerMessage {
     required this.state,
     this.timerMs,
     this.kept = const [],
+    this.gameId,
   });
   final List<PlayerInfo> players;
   final Map<String, Object?> state;
@@ -188,6 +218,9 @@ class RoomUpdate extends ServerMessage {
   /// `GameRules.heavyKeys`).
   final List<String> kept;
 
+  /// The game the room is playing. It changes when the host switches.
+  final String? gameId;
+
   @override
   Map<String, Object?> toJson() => {
         'type': 'room',
@@ -195,7 +228,19 @@ class RoomUpdate extends ServerMessage {
         'state': state,
         if (timerMs != null) 'timerMs': timerMs,
         if (kept.isNotEmpty) 'kept': kept,
+        if (gameId != null) 'gameId': gameId,
       };
+}
+
+/// Someone in the room sent a reaction.
+class Reaction extends ServerMessage {
+  const Reaction({required this.from, required this.emoji});
+  final String from;
+  final String emoji;
+
+  @override
+  Map<String, Object?> toJson() =>
+      {'type': 'reaction', 'from': from, 'emoji': emoji};
 }
 
 /// A streamed action from another player (see `GameRules.isStreamed`).

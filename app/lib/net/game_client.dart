@@ -27,6 +27,10 @@ class GameClient extends ChangeNotifier {
   /// Last error from the host or the network, for display.
   String? error;
 
+  /// Reactions as they arrive from the host, including your own.
+  Stream<Reaction> get reactions => _reactions.stream;
+  final _reactions = StreamController<Reaction>.broadcast();
+
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
   String? _token;
@@ -66,6 +70,19 @@ class GameClient extends ChangeNotifier {
     _channel?.sink.add(SendAction(action).encode());
   }
 
+  /// Starts the room over with [gameId], everyone included (the same game
+  /// restarts it). Only works for the room's host.
+  void switchGame(String gameId) {
+    if (!inRoom) return;
+    _channel?.sink.add(SwitchGame(gameId).encode());
+  }
+
+  /// Sends one of [reactionEmojis] to everyone in the room.
+  void react(String emoji) {
+    if (!inRoom) return;
+    _channel?.sink.add(React(emoji).encode());
+  }
+
   /// Removes [playerId] from the room. Only works for the room's host.
   void kick(String playerId) {
     if (!inRoom) return;
@@ -88,6 +105,7 @@ class GameClient extends ChangeNotifier {
   void dispose() {
     _leaving = true;
     _closeChannel();
+    _reactions.close();
     super.dispose();
   }
 
@@ -136,6 +154,8 @@ class GameClient extends ChangeNotifier {
         status = ConnectionStatus.inRoom;
       case final RoomUpdate m:
         players = m.players;
+        // The host switched games: the state below is the new game's.
+        if (m.gameId != null) gameId = m.gameId;
         // Keys the host left out because we already have them.
         final previous = state;
         state = m.kept.isEmpty
@@ -152,6 +172,9 @@ class GameClient extends ChangeNotifier {
         final rules = games[gameId];
         if (rules == null) return;
         state = rules.applyStreamed(state, m.from, m.action);
+      case final Reaction m:
+        _reactions.add(m);
+        return; // Nothing else changed; no need to rebuild.
       case final ErrorMessage m:
         error = m.reason;
         // A failed create/join (or a reconnect to an expired room) ends here.

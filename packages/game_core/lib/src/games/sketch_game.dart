@@ -65,14 +65,15 @@ class SketchGame extends GameRules {
 
   /// Pen colours, by index. The last one is the eraser: it paints in the
   /// canvas colour, so erasing works with undo like any other stroke.
-  static const colorCount = 7;
+  static const colorCount = 13;
   static const eraserColor = colorCount - 1;
   static const widthCount = 3;
   static const canvasSize = 1000;
 
   /// Coordinates allowed in one turn (two per point), so a runaway client
-  /// cannot grow the room without limit.
-  static const maxCoordinates = 40000;
+  /// cannot grow the room without limit. Generous: rubbing things out with
+  /// the eraser uses a lot of points.
+  static const maxCoordinates = 120000;
 
   static const maxGuesses = 40;
   static const maxGuessLength = 40;

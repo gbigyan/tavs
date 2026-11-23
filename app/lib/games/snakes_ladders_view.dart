@@ -617,7 +617,8 @@ class _DieState extends State<_Die> with SingleTickerProviderStateMixin {
           // Draw only the faces turned toward the viewer, farthest first.
           final faces = <(double, Widget)>[];
           _faces.forEach((value, place) {
-            final m = cube.multiplied(place)..translateByDouble(0.0, 0.0, -half, 1.0);
+            final m = cube.multiplied(place)
+              ..translateByDouble(0.0, 0.0, -half, 1.0);
             // Where the face's outward normal points after turning: the
             // face is seen when it points toward the viewer (negative z).
             final rot = (cube.clone()..setEntry(3, 2, 0)).multiplied(place);

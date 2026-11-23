@@ -315,9 +315,21 @@ class _DrawerPageState extends State<_DrawerPage> {
     _pending.clear();
   }
 
+  /// Whether the drawer has been told the canvas is full.
+  bool _warnedFull = false;
+
   void _add(Map<String, Object?> segment) {
     final next = SketchGame.addSegments(_local, [segment]);
-    if (identical(next, _local)) return; // Over the size limit.
+    if (identical(next, _local)) {
+      // Over the size limit: say so, rather than silently drawing nothing.
+      if (!_warnedFull && mounted) {
+        _warnedFull = true;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('The canvas is full. Undo or clear some of the '
+                'drawing to keep going.')));
+      }
+      return;
+    }
     setState(() => _local = next);
     final last = _pending.isEmpty ? null : _pending.last;
     if (last != null && last['i'] == segment['i']) {
@@ -341,7 +353,14 @@ class _DrawerPageState extends State<_DrawerPage> {
   void _penMove(Offset p) {
     final last = _lastPoint;
     if (_activeStroke < 0 || last == null) return;
-    if ((p - last).distance < _minStep) return;
+    // Thick lines need fewer points to look smooth: a point every quarter
+    // of the line's width for pens. The eraser is twice as wide and only
+    // needs to cover, not look neat, so it takes a point every half width:
+    // about a quarter of the points (and data) a pen would.
+    final eraser = _color == SketchGame.eraserColor;
+    final width = sketchStrokeWidth(_color, _width);
+    final step = max(_minStep, width / (eraser ? 2 : 4));
+    if ((p - last).distance < step) return;
     _lastPoint = p;
     _add({
       'i': _activeStroke,
@@ -363,12 +382,14 @@ class _DrawerPageState extends State<_DrawerPage> {
 
   void _undo() {
     if (_strokes.isEmpty) return;
+    _warnedFull = false;
     _sendAfterDrawing({'type': 'undo'});
     setState(
         () => _local = {'strokes': _strokes.sublist(0, _strokes.length - 1)});
   }
 
   void _clear() {
+    _warnedFull = false;
     _sendAfterDrawing({'type': 'clear'});
     setState(() => _local = {'strokes': <Object?>[]});
   }
@@ -561,17 +582,19 @@ class _Toolbar extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       runSpacing: 4,
       children: [
+        // The everyday colours, plus a button for the rest.
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (var i = 0; i < SketchGame.eraserColor; i++)
+            for (final i in sketchQuickColors)
               dot(
                 selected: color == i,
                 size: 22,
                 fill: sketchColors[i],
                 onTap: () => onColor(i),
-                label: 'Colour ${i + 1}',
+                label: sketchColorNames[i],
               ),
+            _MoreColorsButton(color: color, onColor: onColor),
           ],
         ),
         Row(
@@ -602,6 +625,125 @@ class _Toolbar extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// A rainbow dot that opens every pen colour in a dialog. Once one of
+/// those is picked, the dot shows it, ringed, so you can see what you are
+/// drawing with.
+class _MoreColorsButton extends StatelessWidget {
+  const _MoreColorsButton({required this.color, required this.onColor});
+
+  final int color;
+  final ValueChanged<int> onColor;
+
+  bool get _showingExtra =>
+      color != SketchGame.eraserColor && !sketchQuickColors.contains(color);
+
+  Future<void> _open(BuildContext context) async {
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (context) {
+        final theme = Theme.of(context);
+        return AlertDialog(
+          title: const Text('Pick a colour'),
+          content: SizedBox(
+            width: 4 * 56,
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                for (var i = 0; i < SketchGame.eraserColor; i++)
+                  Tooltip(
+                    message: sketchColorNames[i],
+                    child: Semantics(
+                      button: true,
+                      selected: color == i,
+                      label: sketchColorNames[i],
+                      child: InkResponse(
+                        onTap: () => Navigator.pop(context, i),
+                        radius: 28,
+                        child: Container(
+                          width: 56,
+                          height: 56,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: color == i
+                                  ? theme.colorScheme.primary
+                                  : Colors.transparent,
+                              width: 3,
+                            ),
+                          ),
+                          child: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: sketchColors[i],
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                  color: theme.colorScheme.outlineVariant),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null) onColor(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final extra = _showingExtra;
+    return Semantics(
+      button: true,
+      selected: extra,
+      label: 'More colours',
+      child: InkResponse(
+        onTap: () => _open(context),
+        radius: 20,
+        child: Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: extra ? theme.colorScheme.primary : Colors.transparent,
+              width: 2.5,
+            ),
+          ),
+          child: Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: extra ? sketchColors[color] : null,
+              gradient: extra
+                  ? null
+                  : const SweepGradient(colors: [
+                      Color(0xFFE53935),
+                      Color(0xFFFDD835),
+                      Color(0xFF43A047),
+                      Color(0xFF1E88E5),
+                      Color(0xFF8E24AA),
+                      Color(0xFFE53935),
+                    ]),
+            ),
+            child: extra
+                ? null
+                : const Icon(Icons.add, size: 14, color: Colors.white),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1458,18 +1600,51 @@ class _ResultsPage extends StatelessWidget {
 /// Pen colours, by the index sent over the wire. Drawn on white in both
 /// light and dark mode, so both partners see the same picture.
 const sketchColors = [
-  Color(0xFF1F1F1F),
-  Color(0xFFE53935),
-  Color(0xFF1E88E5),
-  Color(0xFF43A047),
-  Color(0xFFFB8C00),
-  Color(0xFF8E24AA),
+  Color(0xFF1F1F1F), // black
+  Color(0xFF9E9E9E), // grey
+  Color(0xFF6D4C41), // brown: chocolate, wood, hair
+  Color(0xFFC8955C), // light brown: bread, sand, skin
+  Color(0xFFE53935), // red
+  Color(0xFFFB8C00), // orange
+  Color(0xFFFDD835), // yellow
+  Color(0xFF43A047), // green
+  Color(0xFF1E88E5), // blue
+  Color(0xFF4FC3F7), // sky blue
+  Color(0xFF8E24AA), // purple
+  Color(0xFFF06292), // pink
   // The eraser (SketchGame.eraserColor): the canvas colour.
   Colors.white,
 ];
 
+/// The colours always on the toolbar (black, brown, red, yellow, green
+/// and blue); the rest are a tap away.
+const sketchQuickColors = [0, 2, 4, 6, 7, 8];
+
+/// Names for the pen colours, for screen readers and tooltips.
+const sketchColorNames = [
+  'Black',
+  'Grey',
+  'Brown',
+  'Light brown',
+  'Red',
+  'Orange',
+  'Yellow',
+  'Green',
+  'Blue',
+  'Sky blue',
+  'Purple',
+  'Pink',
+];
+
 /// Pen widths in canvas units (the canvas is 1000 units across).
 const sketchWidths = [5.0, 12.0, 28.0];
+
+/// How wide a stroke of colour [c] at width index [w] is drawn. The eraser
+/// is twice as wide as a pen of the same size: rubbing out goes quicker,
+/// leaves no faint edges, and sends far fewer points.
+double sketchStrokeWidth(int c, int w) =>
+    sketchWidths[w.clamp(0, sketchWidths.length - 1)] *
+    (c == SketchGame.eraserColor ? 2 : 1);
 
 /// A square drawing surface. Pass the pen callbacks to make it drawable;
 /// positions are reported in canvas units, 0 to 1000.
@@ -1494,6 +1669,12 @@ class SketchCanvas extends StatefulWidget {
 class _SketchCanvasState extends State<SketchCanvas> {
   /// The finger or mouse that is drawing. Others are ignored.
   int? _pointer;
+
+  /// When [_pointer] was last heard from. A browser can swallow a finger's
+  /// lift (an edge swipe, a system gesture); without this the canvas would
+  /// wait for that finger forever and ignore every new touch.
+  DateTime _lastEvent = DateTime.now();
+  static const _staleAfter = Duration(milliseconds: 400);
 
   @override
   Widget build(BuildContext context) {
@@ -1533,12 +1714,20 @@ class _SketchCanvasState extends State<SketchCanvas> {
             child: Listener(
               behavior: HitTestBehavior.opaque,
               onPointerDown: (e) {
-                if (_pointer != null) return; // One finger draws at a time.
+                final now = DateTime.now();
+                if (_pointer != null) {
+                  // One finger draws at a time, unless the other one has
+                  // gone quiet: its lift was lost, so end its line.
+                  if (now.difference(_lastEvent) < _staleAfter) return;
+                  onPenUp?.call();
+                }
                 _pointer = e.pointer;
+                _lastEvent = now;
                 onPenDown(toCanvas(e.localPosition));
               },
               onPointerMove: (e) {
                 if (e.pointer == _pointer) {
+                  _lastEvent = DateTime.now();
                   onPenMove?.call(toCanvas(e.localPosition));
                 }
               },
@@ -1577,8 +1766,7 @@ class _SketchPainter extends CustomPainter {
       final w = raw['w'] as int? ?? 1;
       final paint = Paint()
         ..color = sketchColors[c.clamp(0, sketchColors.length - 1)]
-        ..strokeWidth =
-            sketchWidths[w.clamp(0, sketchWidths.length - 1)] * scale
+        ..strokeWidth = sketchStrokeWidth(c, w) * scale
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke;

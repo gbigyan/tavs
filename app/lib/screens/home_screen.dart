@@ -308,17 +308,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           onNewGame: () => setState(() => _invited = false),
                         )
                       else ...[
-                        _SectionTitle(
-                            icon: Icons.sports_esports_rounded,
-                            text: 'Pick a game'),
-                        const SizedBox(height: 12),
-                        _GameGrid(
-                          columns: width >= 560 ? 2 : 1,
-                          busy: _busy,
-                          onPlay: _create,
-                          onHostHere: LocalHost.supported ? _hostHere : null,
-                        ),
-                        const SizedBox(height: 28),
+                        // Joining comes first: it is what most people
+                        // opening the page came to do.
                         _SectionTitle(
                             icon: Icons.vpn_key_rounded,
                             text: 'Got a room code?'),
@@ -327,6 +318,18 @@ class _HomeScreenState extends State<HomeScreen> {
                           code: _code,
                           busy: _busy,
                           onJoin: _join,
+                          wide: width >= 460,
+                        ),
+                        const SizedBox(height: 28),
+                        _SectionTitle(
+                            icon: Icons.sports_esports_rounded,
+                            text: 'Or start a new game'),
+                        const SizedBox(height: 12),
+                        _GameGrid(
+                          columns: width >= 560 ? 2 : 1,
+                          busy: _busy,
+                          onPlay: _create,
+                          onHostHere: LocalHost.supported ? _hostHere : null,
                         ),
                       ],
                       if (_busy) ...[
@@ -533,24 +536,25 @@ class _Backdrop extends StatelessWidget {
           children: [
             // A soft glow behind the hero. The web page draws its own in CSS:
             // a large gradient redrawn every frame is costly there.
-            if (!kIsWeb) Positioned(
-              top: -160,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Container(
-                  width: 560,
-                  height: 420,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(colors: [
-                      Brand.violet.withValues(alpha: 0.35),
-                      Brand.violet.withValues(alpha: 0),
-                    ]),
+            if (!kIsWeb)
+              Positioned(
+                top: -160,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    width: 560,
+                    height: 420,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(colors: [
+                        Brand.violet.withValues(alpha: 0.35),
+                        Brand.violet.withValues(alpha: 0),
+                      ]),
+                    ),
                   ),
                 ),
               ),
-            ),
             // Faded through the text colour rather than an Opacity layer:
             // a full-screen layer would be composited on every scroll frame.
             Positioned.fill(
@@ -854,29 +858,44 @@ class _JoinPanel extends StatelessWidget {
     required this.code,
     required this.busy,
     required this.onJoin,
+    required this.wide,
   });
 
   final TextEditingController code;
   final bool busy;
   final VoidCallback onJoin;
 
+  /// Code and button side by side, rather than stacked.
+  final bool wide;
+
   @override
   Widget build(BuildContext context) {
+    final button = FilledButton.icon(
+      onPressed: busy ? null : onJoin,
+      style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+      icon: const Icon(Icons.login_rounded),
+      label: const Text('Join'),
+    );
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            CodeBoxes(controller: code, onSubmitted: onJoin),
-            const SizedBox(height: 12),
-            FilledButton.tonalIcon(
-              onPressed: busy ? null : onJoin,
-              icon: const Icon(Icons.login_rounded),
-              label: const Text('Join room'),
-            ),
-          ],
-        ),
+        padding: const EdgeInsets.all(14),
+        child: wide
+            ? Row(
+                children: [
+                  Expanded(
+                      child: CodeBoxes(controller: code, onSubmitted: onJoin)),
+                  const SizedBox(width: 12),
+                  button,
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  CodeBoxes(controller: code, onSubmitted: onJoin),
+                  const SizedBox(height: 10),
+                  button,
+                ],
+              ),
       ),
     );
   }

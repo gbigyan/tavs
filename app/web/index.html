@@ -65,6 +65,10 @@
   </div>
   <style>
     html, body { margin: 0; height: 100%; background: #120D24; }
+    /* A sideways drag must never become the browser's back/forward swipe
+       (Chrome on Android and desktop), nor bounce the page around. Drawing
+       in Sketch It runs right up to the screen edges. */
+    html, body { overscroll-behavior: none; }
     /* The landing page's glow, behind the (transparent) app. It matches the
        one the native app draws in _Backdrop (lib/screens/home_screen.dart). */
     body {
@@ -108,6 +112,21 @@
       var splash = document.getElementById('splash');
       if (splash) splash.remove();
     }, { once: true });
+  </script>
+  <script>
+    // iOS Safari turns a swipe that starts at the left or right edge of the
+    // screen into back/forward navigation, which drops you out of a game in
+    // the middle of a drawing. Claiming touches that start right at the
+    // edge stops that. The app still gets them: it listens to pointer
+    // events, which fire before these touch events.
+    document.addEventListener('touchstart', function (e) {
+      var t = e.touches[0];
+      if (!t) return;
+      var edge = 24;
+      if (t.clientX < edge || t.clientX > window.innerWidth - edge) {
+        e.preventDefault();
+      }
+    }, { passive: false });
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

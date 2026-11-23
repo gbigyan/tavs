@@ -253,6 +253,10 @@ class HostServer {
         _leave(conn);
       case KickPlayer(:final playerId):
         _kick(conn, playerId);
+      case SwitchGame(:final gameId):
+        _switch(conn, gameId);
+      case React(:final emoji):
+        _react(conn, emoji);
     }
   }
 
@@ -403,6 +407,55 @@ class HostServer {
     room.state = room.game.playerLeft(room.state, target.id);
     _broadcast(room);
   }
+
+  /// The host starts the room over with another game (or the same one),
+  /// keeping every seat, in order.
+  void _switch(_Connection conn, String gameId) {
+    final room = conn.room;
+    final seat = conn.seat;
+    if (room == null || seat == null) return;
+    if (room.hostId != seat.id) {
+      return conn.send(const ErrorMessage('Only the host can change the game'));
+    }
+    final game = catalog[gameId];
+    if (game == null) return conn.send(ErrorMessage('Unknown game: $gameId'));
+    final capacity = min(roomCapacity, game.maxPlayers);
+    if (room.seats.length > capacity) {
+      return conn.send(ErrorMessage(
+          '${game.displayName} takes at most $capacity players'));
+    }
+    room.cancelTimer();
+    room
+      ..game = game
+      ..capacity = capacity;
+    final ids = room.seats.keys.toList();
+    var state = game.initialState([ids.first], _rng);
+    for (final id in ids.skip(1)) {
+      state = game.playerJoined(state, id);
+    }
+    room.state = state;
+    for (final s in room.seats.values) {
+      s.sentHeavy.clear();
+    }
+    _broadcast(room);
+  }
+
+  /// Passes a reaction on to everyone, at most a few a second per player.
+  void _react(_Connection conn, String emoji) {
+    final room = conn.room;
+    final seat = conn.seat;
+    if (room == null || seat == null || !reactionEmojis.contains(emoji)) {
+      return;
+    }
+    final now = DateTime.now();
+    final last = seat.lastReaction;
+    if (last != null && now.difference(last) < reactionGap) return;
+    seat.lastReaction = now;
+    room.sendAll(Reaction(from: seat.id, emoji: emoji));
+  }
+
+  /// Reactions closer together than this from one player are dropped.
+  static const reactionGap = Duration(milliseconds: 250);
 
   void _onDisconnect(_Connection conn) {
     _connections--;

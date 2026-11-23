@@ -18,6 +18,9 @@ class Seat {
   /// new connection takes the seat.
   final Map<String, Object?> sentHeavy = {};
 
+  /// When this player last sent a reaction, to keep them from spamming.
+  DateTime? lastReaction;
+
   bool get connected => socket != null;
 }
 
@@ -25,8 +28,10 @@ class Room {
   Room({required this.code, required this.game, required this.capacity});
 
   final String code;
-  final GameRules game;
-  final int capacity;
+
+  /// What the room is playing. The host can switch it.
+  GameRules game;
+  int capacity;
 
   /// Seats in join order, keyed by player id.
   final Map<String, Seat> seats = {};
@@ -114,7 +119,16 @@ class Room {
         state: view,
         timerMs: timerMs,
         kept: kept,
+        gameId: game.id,
       ).encode());
+    }
+  }
+
+  /// Sends [message] to every connected player.
+  void sendAll(ServerMessage message) {
+    final encoded = message.encode();
+    for (final seat in seats.values) {
+      seat.socket?.add(encoded);
     }
   }
 
