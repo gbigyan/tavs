@@ -1,4 +1,6 @@
 import 'dart:js_interop';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
@@ -63,6 +65,9 @@ void playSound(Sound sound) {
       case Sound.wrong:
         _play(ctx, [(196, 0, 0.18), (174.61, 0.16, 0.3)],
             type: 'sawtooth', volume: 0.07);
+      case Sound.burst:
+        _noise(ctx, length: 0.28, volume: 0.5);
+        _play(ctx, [(140, 0, 0.12)], type: 'sine', volume: 0.3);
     }
   } catch (_) {
     // No audio (blocked, unsupported): the game works fine without it.
@@ -90,6 +95,27 @@ void _play(
     osc.start(at);
     osc.stop(at + length + 0.05);
   }
+}
+
+/// A crack of white noise that dies away fast, like a balloon popping.
+void _noise(web.AudioContext ctx,
+    {required double length, required double volume}) {
+  final rate = ctx.sampleRate;
+  final n = (rate * length).round();
+  final random = Random();
+  final samples = Float32List(n);
+  for (var i = 0; i < n; i++) {
+    final fade = pow(1 - i / n, 4).toDouble();
+    samples[i] = (random.nextDouble() * 2 - 1) * fade;
+  }
+  final buffer = ctx.createBuffer(1, n, rate);
+  buffer.copyToChannel(samples.toJS, 0);
+  final source = ctx.createBufferSource()..buffer = buffer;
+  final gain = ctx.createGain();
+  gain.gain.setValueAtTime(volume, ctx.currentTime);
+  source.connect(gain);
+  gain.connect(ctx.destination);
+  source.start();
 }
 
 /// A short buzz on phones that support it (Android browsers).

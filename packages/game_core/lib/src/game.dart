@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'games/bagh_chal_game.dart';
 import 'games/counter_game.dart';
+import 'games/hangman_game.dart';
 import 'games/in_sync_game.dart';
 import 'games/most_likely_to_game.dart';
 import 'games/odd_one_out_game.dart';
@@ -126,4 +127,5 @@ const Map<String, GameRules> games = {
   'odd_one_out': OddOneOutGame(),
   'most_likely_to': MostLikelyToGame(),
   'bagh_chal': BaghChalGame(),
+  'hangman': HangmanGame(),
 };

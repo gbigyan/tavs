@@ -63,6 +63,14 @@ const gameInfos = [
     minutes: '10 min',
   ),
   GameInfo(
+    id: 'hangman',
+    emoji: '🎈',
+    colors: [Color(0xFF06B6D4), Color(0xFF8B5CF6)],
+    pitch: 'Set a secret word; everyone guesses at once. '
+        'Each miss lets air out of your balloon.',
+    minutes: '10–20 min',
+  ),
+  GameInfo(
     id: 'in_sync',
     emoji: '💞',
     colors: [Color(0xFFEC4899), Color(0xFFA855F7)],

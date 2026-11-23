@@ -30,4 +30,7 @@ enum Sound {
 
   /// A low buzz: caught out, or wrong.
   wrong,
+
+  /// A balloon bursting: a short crack of noise.
+  burst,
 }
