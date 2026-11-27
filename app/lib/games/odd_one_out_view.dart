@@ -67,6 +67,10 @@ class _Odd {
   String get phase => state['phase'] as String? ?? 'lobby';
   int get round => state['round'] as int? ?? 0;
   int get rounds => state['rounds'] as int? ?? OddOneOutGame.defaultRounds;
+
+  /// The categories this game draws from; empty means all.
+  List<String> get chosen =>
+      ((state['chosen'] as List?) ?? const []).cast<String>();
   String get me => client.playerId ?? '';
 
   List<String> get playerIds =>
@@ -147,10 +151,29 @@ class _Lobby extends StatefulWidget {
 class _LobbyState extends State<_Lobby> {
   late int _rounds = widget.game.rounds;
 
+  /// The categories to play; empty means all of them.
+  late Set<String> _chosen = widget.game.chosen.toSet();
+
+  Future<void> _pickCategories() async {
+    final picked = await showModalBottomSheet<Set<String>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => _CategoryPicker(chosen: _chosen),
+    );
+    if (picked != null) setState(() => _chosen = picked);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final game = widget.game;
+    final total = oddOneOutCategories.length;
+    final summary = _chosen.isEmpty || _chosen.length == total
+        ? 'All $total categories'
+        : _chosen.length == 1
+            ? _chosen.first
+            : '${_chosen.length} of $total categories';
     return GroupLobby(
       client: game.client,
       title: 'Odd One Out',
@@ -159,7 +182,12 @@ class _LobbyState extends State<_Lobby> {
           'faker before they figure out the word.',
       minPlayers: const OddOneOutGame().minPlayers,
       maxPlayers: const OddOneOutGame().maxPlayers,
-      onStart: () => game.send({'type': 'start', 'rounds': _rounds}),
+      onStart: () => game.send({
+        'type': 'start',
+        'rounds': _rounds,
+        if (_chosen.isNotEmpty && _chosen.length < total)
+          'categories': _chosen.toList(),
+      }),
       settings: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -174,7 +202,164 @@ class _LobbyState extends State<_Lobby> {
             showSelectedIcon: false,
             onSelectionChanged: (s) => setState(() => _rounds = s.first),
           ),
+          const SizedBox(height: 16),
+          Text('Categories', style: theme.textTheme.labelLarge),
+          const SizedBox(height: 8),
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.category_outlined),
+              title: Text(summary),
+              subtitle: const Text('Tap to pick packs or single categories'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _pickCategories,
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// Choose categories, a pack at a time or one by one. Returns the chosen
+/// names (empty for all) when closed with "Done".
+class _CategoryPicker extends StatefulWidget {
+  const _CategoryPicker({required this.chosen});
+
+  final Set<String> chosen;
+
+  @override
+  State<_CategoryPicker> createState() => _CategoryPickerState();
+}
+
+class _CategoryPickerState extends State<_CategoryPicker> {
+  static final _all = {for (final c in oddOneOutCategories) c.name};
+
+  /// Working selection; starts with everything when nothing was chosen.
+  late final Set<String> _on =
+      widget.chosen.isEmpty ? {..._all} : {...widget.chosen};
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Pick categories',
+                        style: Brand.display(theme.textTheme.titleLarge, 700)),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _on.addAll(_all)),
+                    child: const Text('All'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(_on.clear),
+                    child: const Text('None'),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                children: [
+                  for (final pack in oddOneOutPacks) ...[
+                    _PackHeader(
+                      name: pack.name,
+                      on: pack.categories.where(_on.contains).length,
+                      of: pack.categories.length,
+                      onToggle: (all) => setState(() => all
+                          ? _on.addAll(pack.categories)
+                          : _on.removeAll(pack.categories)),
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final name in pack.categories)
+                          FilterChip(
+                            label: Text(name),
+                            selected: _on.contains(name),
+                            onSelected: (yes) => setState(
+                                () => yes ? _on.add(name) : _on.remove(name)),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: FilledButton(
+                onPressed: _on.isEmpty
+                    ? null
+                    : () => Navigator.pop(
+                        context, _on.length == _all.length ? <String>{} : _on),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 50)),
+                child: Text(_on.isEmpty
+                    ? 'Pick at least one'
+                    : 'Done · ${_on.length} '
+                        '${_on.length == 1 ? 'category' : 'categories'}'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A pack's name with a checkbox that turns its whole pack on or off.
+class _PackHeader extends StatelessWidget {
+  const _PackHeader({
+    required this.name,
+    required this.on,
+    required this.of,
+    required this.onToggle,
+  });
+
+  final String name;
+  final int on;
+  final int of;
+  final ValueChanged<bool> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: () => onToggle(on < of),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Checkbox(
+              tristate: true,
+              value: on == of ? true : (on == 0 ? false : null),
+              onChanged: (_) => onToggle(on < of),
+            ),
+            Expanded(
+              child: Text(name,
+                  style: Brand.display(theme.textTheme.titleMedium, 700)),
+            ),
+            Text('$on/$of',
+                style: theme.textTheme.labelMedium
+                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          ],
+        ),
       ),
     );
   }
@@ -1013,7 +1198,11 @@ class _ResultsPage extends StatelessWidget {
         return '$caught correct ${caught == 1 ? 'vote' : 'votes'} · '
             'escaped $fooled ${fooled == 1 ? 'time' : 'times'}';
       },
-      onPlayAgain: () => game.send({'type': 'start', 'rounds': game.rounds}),
+      onPlayAgain: () => game.send({
+        'type': 'start',
+        'rounds': game.rounds,
+        if (game.chosen.isNotEmpty) 'categories': game.chosen,
+      }),
     );
   }
 }

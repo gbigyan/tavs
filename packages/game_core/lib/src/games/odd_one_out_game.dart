@@ -18,7 +18,9 @@ import 'sketch_game.dart' show SketchGame;
 /// - +[stealPoints] to a caught odd one out who guesses the word.
 ///
 /// Actions:
-/// - `{type: start, rounds?}` from `lobby` or `done`. Anyone.
+/// - `{type: start, rounds?, categories?}` from `lobby` or `done`. Anyone.
+///   [categories] names the categories to draw words from; leave it out
+///   (or send none that exist) to play them all.
 /// - `{type: clue, text}` from whoever's turn it is to give a clue.
 /// - `{type: vote, target}` during `vote`; can be changed until all vote.
 /// - `{type: guessWord, text}` from the caught odd one out during `guess`.
@@ -95,6 +97,7 @@ class OddOneOutGame extends GameRules {
         return _startRound({
           ...state,
           'rounds': rounds,
+          'chosen': _chosen(action['categories']),
           'round': -1,
           'scores': <String, Object?>{for (final p in players) p: 0},
           'history': <Object?>[],
@@ -285,16 +288,22 @@ class OddOneOutGame extends GameRules {
       return {...state, 'phase': 'done', 'round': round};
     }
     final players = _players(state);
-    // A category and word this game has not had yet, if any are left.
-    final seen = _list(state['seen']).cast<String>().toSet();
-    final pool = <(int, int)>[
+    // A word from the chosen categories this game has not had yet; once
+    // they are all used, any word from them.
+    final chosen = _list(state['chosen']).cast<String>().toSet();
+    final allowed = [
       for (var c = 0; c < categories.length; c++)
-        for (var w = 0; w < categories[c].words.length; w++)
-          if (!seen.contains('$c:$w')) (c, w),
+        if (chosen.isEmpty || chosen.contains(categories[c].name)) c,
     ];
-    final (c, w) = pool.isEmpty
-        ? (random.nextInt(categories.length), 0)
-        : pool[random.nextInt(pool.length)];
+    final seen = _list(state['seen']).cast<String>().toSet();
+    List<(int, int)> poolOf(bool fresh) => [
+          for (final c in allowed)
+            for (var w = 0; w < categories[c].words.length; w++)
+              if (!fresh || !seen.contains('$c:$w')) (c, w),
+        ];
+    var pool = poolOf(true);
+    if (pool.isEmpty) pool = poolOf(false);
+    final (c, w) = pool[random.nextInt(pool.length)];
     final category = categories[c];
     final order = [...players]..shuffle(random);
     return {
@@ -402,6 +411,17 @@ class OddOneOutGame extends GameRules {
         },
       ],
     };
+  }
+
+  /// The category names asked for that exist, in the list's order. Empty
+  /// means all of them.
+  List<String> _chosen(Object? raw) {
+    if (raw is! List) return const [];
+    final wanted = raw.whereType<String>().toSet();
+    return [
+      for (final c in categories)
+        if (wanted.contains(c.name)) c.name,
+    ];
   }
 
   static List<String> _players(Map<String, Object?> state) =>

@@ -880,10 +880,64 @@ void main() {
       expect(s['phase'], 'clues');
     });
 
+    test('only the chosen categories are played', () {
+      const many = OddOneOutGame(categories: [
+        (name: 'Fruit', words: ['Apple', 'Banana']),
+        (name: 'Pets', words: ['Dog', 'Cat']),
+        (name: 'Tools', words: ['Saw', 'Drill']),
+      ]);
+      var s = many.initialState(['p1'], Random(1));
+      for (final p in ['p2', 'p3']) {
+        s = many.playerJoined(s, p);
+      }
+      s = many.apply(
+          s,
+          'p1',
+          {
+            'type': 'start',
+            'rounds': 6,
+            'categories': ['Pets', 'Nope'],
+          },
+          Random(1));
+      expect(s['chosen'], ['Pets']);
+      // Six rounds from a category of two words: every round is still Pets.
+      for (var round = 0; round < 6; round++) {
+        expect(s['category'], 'Pets');
+        s = many.apply(
+            s,
+            hostPlayerId,
+            {'type': 'timeout', 'phase': 'vote', 'round': s['round']},
+            Random(round));
+        while (s['phase'] != 'reveal') {
+          s = many.apply(
+              s,
+              hostPlayerId,
+              {
+                'type': 'timeout',
+                'phase': s['phase'],
+                'round': s['round'],
+                'index': s['clueIndex'],
+              },
+              Random(round));
+        }
+        s = many.apply(
+            s, 'p1', {'type': 'next', 'round': s['round']}, Random(round));
+        if (s['phase'] == 'done') break;
+      }
+      // Asking for nothing that exists plays everything.
+      final all = many.apply({...s, 'phase': 'lobby'}, 'p1',
+          {'type': 'start', 'categories': []}, Random(1));
+      expect(all['chosen'], isEmpty);
+    });
+
     test('the real word bank is sound', () {
-      expect(oddOneOutCategories.length, greaterThanOrEqualTo(15));
+      expect(oddOneOutCategories.length, greaterThanOrEqualTo(45));
+      // Every category sits in exactly one pack.
+      final inPacks = [for (final p in oddOneOutPacks) ...p.categories];
+      expect(inPacks.toSet(), hasLength(inPacks.length));
+      expect(inPacks.toSet(), oddOneOutCategories.map((c) => c.name).toSet());
       for (final c in oddOneOutCategories) {
-        expect(c.words.length, greaterThanOrEqualTo(10), reason: c.name);
+        expect(c.words.length, greaterThanOrEqualTo(16), reason: c.name);
         expect(c.words.map((w) => w.toLowerCase()).toSet(),
             hasLength(c.words.length),
             reason: c.name);
